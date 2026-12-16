@@ -1,0 +1,130 @@
+"""Persistencia local en SQLite.
+
+Centraliza la conexión, el esquema y las migraciones incrementales de la base
+de datos del agente. Cada migración se aplica una sola vez y queda registrada
+en la tabla ``schema_version``.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+SCHEMA_VERSION = 1
+
+
+class DatabaseError(Exception):
+    """Error al abrir, migrar o consultar la base de datos."""
+
+
+_MIGRATION_1 = """
+CREATE TABLE commits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sha TEXT NOT NULL UNIQUE,
+    branch TEXT NOT NULL,
+    author TEXT NOT NULL,
+    committed_at TEXT NOT NULL,
+    message TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'detectado'
+        CHECK (state IN ('detectado', 'analizado', 'pendiente', 'publicado', 'descartado')),
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE analyses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    commit_id INTEGER NOT NULL REFERENCES commits(id) ON DELETE CASCADE,
+    classification TEXT NOT NULL
+        CHECK (classification IN ('MAJOR', 'MINOR', 'PATCH', 'SIN_INCREMENTO', 'SIN_DETERMINAR')),
+    confidence TEXT NOT NULL CHECK (confidence IN ('ALTA', 'MEDIA', 'BAJA')),
+    justification TEXT NOT NULL,
+    evidence TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE proposals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    previous_version TEXT NOT NULL,
+    proposed_version TEXT NOT NULL,
+    bump TEXT NOT NULL CHECK (bump IN ('MAJOR', 'MINOR', 'PATCH', 'SIN_INCREMENTO')),
+    confidence TEXT NOT NULL CHECK (confidence IN ('ALTA', 'MEDIA', 'BAJA')),
+    justification TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pendiente'
+        CHECK (status IN (
+            'pendiente', 'autorizada', 'rechazada', 'pospuesta', 'aplicada', 'invalidada'
+        )),
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE applied_versions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    version TEXT NOT NULL,
+    tag TEXT NOT NULL UNIQUE,
+    commit_sha TEXT NOT NULL,
+    proposal_id INTEGER REFERENCES proposals(id),
+    applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE operations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('en_curso', 'completada', 'fallida', 'interrumpida')),
+    details TEXT NOT NULL DEFAULT '{}',
+    started_at TEXT NOT NULL DEFAULT (datetime('now')),
+    finished_at TEXT
+);
+
+CREATE TABLE checkpoints (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    operation_id INTEGER NOT NULL REFERENCES operations(id) ON DELETE CASCADE,
+    step TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pendiente', 'completado', 'fallido')),
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX idx_commits_branch ON commits(branch);
+CREATE INDEX idx_analyses_commit ON analyses(commit_id);
+CREATE INDEX idx_proposals_status ON proposals(status);
+CREATE INDEX idx_checkpoints_operation ON checkpoints(operation_id);
+"""
+
+MIGRATIONS: dict[int, str] = {1: _MIGRATION_1}
+
+
+class Database:
+    """Acceso a la base de datos SQLite del agente."""
+
+    def __init__(self, path: Path | str) -> None:
+        self.path = Path(path)
+
+    def connect(self) -> sqlite3.Connection:
+        """Abre una conexión con las restricciones del agente activadas."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(self.path)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("PRAGMA journal_mode = WAL")
+        return connection
+
+    def initialize(self) -> int:
+        """Crea o actualiza el esquema y devuelve la versión aplicada."""
+        try:
+            with closing(self.connect()) as connection, connection:
+                connection.execute(
+                    "CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)"
+                )
+                row = connection.execute("SELECT MAX(version) FROM schema_version").fetchone()
+                current = row[0] or 0
+                if current > SCHEMA_VERSION:
+                    raise DatabaseError(
+                        f"La base de datos usa la versión {current}, pero la aplicación "
+                        f"solo soporta hasta la {SCHEMA_VERSION}"
+                    )
+                for version in range(current + 1, SCHEMA_VERSION + 1):
+                    connection.executescript(MIGRATIONS[version])
+                    connection.execute(
+                        "INSERT INTO schema_version (version) VALUES (?)", (version,)
+                    )
+        except sqlite3.Error as exc:
+            raise DatabaseError(f"No se pudo inicializar la base de datos: {exc}") from exc
+        return SCHEMA_VERSION

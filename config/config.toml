@@ -1,0 +1,23 @@
+# Configuración del agente de versionado.
+# Las rutas son relativas al directorio desde el que se ejecuta la aplicación.
+
+[app]
+name = "Agente de versionado"
+# Repositorio Git que analizará el agente ("." = el directorio actual).
+repo_path = "."
+# Rama principal configurable; solo sus cambios alimentan el acumulador oficial.
+main_branch = "main"
+
+[database]
+# Base de datos local SQLite (se crea automáticamente si no existe).
+path = "data/agente.db"
+
+[ui]
+language = "es"
+theme = "light"
+
+[analysis]
+# Lenguajes habilitados para el análisis estructurado.
+enabled_languages = ["python"]
+# Señales independientes necesarias para reportar confianza ALTA.
+high_confidence_signals = 2
