@@ -30,3 +30,6 @@ htmlcov/
 # Sistema operativo
 .DS_Store
 Thumbs.db
+
+# Documento local
+"Agente inteligente.docx"
