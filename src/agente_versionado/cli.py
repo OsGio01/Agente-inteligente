@@ -2,7 +2,8 @@
 
 Comandos disponibles:
 
-- ``scan``: detecta y analiza cambios del repositorio (con barra de progreso).
+- ``scan``: detecta los commits del repositorio (con barra de progreso).
+- ``analyze``: clasifica los commits detectados según Semantic Versioning.
 - ``install-hook``: instala el hook ``post-commit``.
 """
 
@@ -13,18 +14,14 @@ import sys
 from pathlib import Path
 from typing import TextIO
 
+from agente_versionado.analyzer.service import AnalysisSummary, AnalyzerService
 from agente_versionado.config import ConfigError, load_config
 from agente_versionado.db import Database, DatabaseError
 from agente_versionado.events import EventSpool
 from agente_versionado.git_client import GitError
 from agente_versionado.git_repository import GitRepository
 from agente_versionado.hooks import install_hook
-from agente_versionado.scanner import (
-    ScanError,
-    Scanner,
-    ScanProgress,
-    ScanSummary,
-)
+from agente_versionado.scanner import ScanError, Scanner, ScanSummary
 from agente_versionado.storage import AgentStore
 
 
@@ -35,12 +32,11 @@ class ProgressBar:
         self.stream = stream if stream is not None else sys.stderr
         self.width = width
 
-    def update(self, progress: ScanProgress) -> None:
-        fraction = progress.processed / progress.total if progress.total else 1.0
+    def update(self, processed: int, total: int, detail: str, sha: str) -> None:
+        fraction = processed / total if total else 1.0
         filled = min(self.width, int(self.width * fraction))
         bar = "#" * filled + "-" * (self.width - filled)
-        branch = progress.branch or "-"
-        line = f"\r[{bar}] {progress.processed}/{progress.total} | {branch} | {progress.sha[:7]}"
+        line = f"\r[{bar}] {processed}/{total} | {detail} | {sha[:7]}"
         print(line, end="", file=self.stream, flush=True)
 
     def close(self) -> None:
@@ -55,11 +51,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", type=Path, help="Archivo de configuración TOML")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    scan = subparsers.add_parser("scan", help="Detecta y analiza los cambios del repositorio")
-    scan.add_argument(
-        "--repo", type=Path, help="Ruta del repositorio (por defecto, la configuración)"
-    )
-    scan.add_argument("--branch", help="Rama principal (por defecto, la configuración)")
+    scan = subparsers.add_parser("scan", help="Detecta los cambios del repositorio")
+    _add_repository_arguments(scan)
     scan.add_argument(
         "--full",
         action="store_true",
@@ -70,13 +63,27 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Vuelve a intentar los eventos que fallaron",
     )
-    scan.add_argument("--no-progress", action="store_true", help="No muestra la barra de progreso")
+
+    analyze = subparsers.add_parser(
+        "analyze", help="Clasifica los commits detectados según Semantic Versioning"
+    )
+    _add_repository_arguments(analyze)
 
     hook = subparsers.add_parser(
         "install-hook", help="Instala el hook post-commit en el repositorio"
     )
     hook.add_argument("--repo", type=Path, help="Ruta del repositorio")
     return parser
+
+
+def _add_repository_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--repo", type=Path, help="Ruta del repositorio (por defecto, la configuración)"
+    )
+    parser.add_argument("--branch", help="Rama principal (por defecto, la configuración)")
+    parser.add_argument(
+        "--no-progress", action="store_true", help="No muestra la barra de progreso"
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -111,18 +118,57 @@ def main(argv: list[str] | None = None) -> int:
         database = Database(config.database.path)
         database.initialize()
         with AgentStore(database) as store:
+            progress_bar = None if args.no_progress or not sys.stderr.isatty() else ProgressBar()
+
+            if args.command == "analyze":
+                service = AnalyzerService(
+                    repository,
+                    store,
+                    max_file_bytes=config.analysis.max_file_bytes,
+                    max_patch_bytes=config.analysis.max_patch_bytes,
+                    progress=(
+                        (
+                            lambda progress: progress_bar.update(
+                                progress.processed,
+                                progress.total,
+                                progress.classification.value,
+                                progress.sha,
+                            )
+                        )
+                        if progress_bar is not None
+                        else None
+                    ),
+                )
+                try:
+                    analysis_summary = service.analyze()
+                finally:
+                    if progress_bar is not None:
+                        progress_bar.close()
+                _print_analysis_summary(analysis_summary)
+                return 0
+
             if args.retry_errors:
                 retried = store.reset_error_events()
                 if retried:
                     print(f"Reintentando {retried} evento(s) con error.")
 
             spool = EventSpool(repository.git_dir)
-            progress_bar = None if args.no_progress or not sys.stderr.isatty() else ProgressBar()
             scanner = Scanner(
                 repository,
                 store,
                 spool,
-                progress=progress_bar.update if progress_bar is not None else None,
+                progress=(
+                    (
+                        lambda progress: progress_bar.update(
+                            progress.processed,
+                            progress.total,
+                            progress.branch or "-",
+                            progress.sha,
+                        )
+                    )
+                    if progress_bar is not None
+                    else None
+                ),
             )
             try:
                 summary = scanner.scan(full=args.full)
@@ -130,12 +176,12 @@ def main(argv: list[str] | None = None) -> int:
                 if progress_bar is not None:
                     progress_bar.close()
 
-        _print_summary(summary)
+        _print_scan_summary(summary)
         return 0
     except KeyboardInterrupt:
         print(
-            "\nEscaneo interrumpido. El avance quedó guardado; "
-            "ejecuta 'scan' de nuevo para continuar.",
+            "\nOperación interrumpida. El avance quedó guardado; "
+            "ejecuta el comando de nuevo para continuar.",
             file=sys.stderr,
         )
         return 130
@@ -144,14 +190,23 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
 
-def _print_summary(summary: ScanSummary) -> None:
+def _print_scan_summary(summary: ScanSummary) -> None:
     print(f"Ramas analizadas: {summary.branches}")
     print(f"Eventos del hook registrados: {summary.hook_events}")
     print(f"Commits encolados por reconciliación: {summary.reconciliation_events}")
-    print(f"Commits analizados: {summary.processed}")
-    print(f"Errores de análisis: {summary.errors}")
+    print(f"Commits detectados: {summary.processed}")
+    print(f"Errores de detección: {summary.errors}")
     print(f"Nuevas integraciones en la rama principal: {summary.new_integrations}")
     print(f"Total de commits registrados: {summary.total_commits}")
+
+
+def _print_analysis_summary(summary: AnalysisSummary) -> None:
+    print(f"Commits revisados en esta pasada: {summary.total}")
+    print(f"Commits analizados: {summary.analyzed}")
+    print(f"Errores de análisis: {summary.errors}")
+    print(f"Duplicados detectados: {summary.duplicates}")
+    print(f"Grupos de cambios pendientes: {summary.groups}")
+    print(f"Cambios pendientes de versión: {summary.pending}")
 
 
 if __name__ == "__main__":

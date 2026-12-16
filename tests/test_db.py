@@ -40,6 +40,9 @@ def test_initialize_creates_schema(database: Database) -> None:
         "repo_state",
         "commit_files",
         "integrations",
+        "duplicate_pairs",
+        "change_groups",
+        "change_group_members",
     } <= tables
 
 
@@ -125,7 +128,64 @@ def test_migrates_from_v1(tmp_path: Path) -> None:
         version = connection.execute("SELECT MAX(version) FROM schema_version").fetchone()[0]
 
     assert version == SCHEMA_VERSION
-    assert {"commit_events", "repo_state", "commit_files", "integrations"} <= _tables(database)
+    assert {
+        "commit_events",
+        "repo_state",
+        "commit_files",
+        "integrations",
+        "duplicate_pairs",
+        "change_groups",
+        "change_group_members",
+    } <= _tables(database)
+
+
+def test_migrates_v2_preserving_data(tmp_path: Path) -> None:
+    path = tmp_path / "v2.db"
+    connection = sqlite3.connect(path)
+    connection.execute("CREATE TABLE schema_version (version INTEGER NOT NULL)")
+    connection.executescript(MIGRATIONS[1])
+    connection.executescript(MIGRATIONS[2])
+    connection.executescript(
+        "INSERT INTO schema_version (version) VALUES (1);"
+        "INSERT INTO schema_version (version) VALUES (2);"
+        "INSERT INTO commits (sha, branch, author, committed_at, message) "
+        "VALUES ('abc', 'main', 'Oscar', '2026-01-01', 'feat: algo');"
+        "INSERT INTO analyses (commit_id, classification, confidence, justification) "
+        "VALUES (1, 'MINOR', 'ALTA', 'justificación previa');"
+    )
+    connection.commit()
+    connection.close()
+
+    database = Database(path)
+    assert database.initialize() == SCHEMA_VERSION
+
+    with closing(database.connect()) as connection:
+        row = connection.execute(
+            "SELECT classification, is_definitive, warnings FROM analyses WHERE commit_id = 1"
+        ).fetchone()
+        columns = {column["name"] for column in connection.execute("PRAGMA table_info(commits)")}
+
+    assert row["classification"] == "MINOR"
+    assert row["is_definitive"] == 1
+    assert row["warnings"] == "[]"
+    assert "patch_id" in columns
+
+
+def test_analysis_is_unique_per_commit(database: Database) -> None:
+    with closing(database.connect()) as connection, connection:
+        connection.execute(
+            "INSERT INTO commits (sha, branch, author, committed_at, message) "
+            "VALUES ('abc', 'main', 'Oscar', '2026-01-01', 'feat: algo')"
+        )
+        connection.execute(
+            "INSERT INTO analyses (commit_id, classification, confidence, justification) "
+            "VALUES (1, 'MINOR', 'ALTA', 'primero')"
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute(
+                "INSERT INTO analyses (commit_id, classification, confidence, justification) "
+                "VALUES (1, 'PATCH', 'MEDIA', 'duplicado')"
+            )
 
 
 def test_rejects_newer_schema(tmp_path: Path) -> None:

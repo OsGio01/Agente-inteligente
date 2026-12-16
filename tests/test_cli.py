@@ -39,11 +39,63 @@ def test_cli_scan(
 
     assert exit_code == 0
     output = capsys.readouterr().out
-    assert "Commits analizados: 1" in output
+    assert "Commits detectados: 1" in output
 
     database = Database(database_path)
     with AgentStore(database) as store:
         assert store.count_commits() == 1
+
+
+def test_cli_analyze(
+    repo: Path,
+    commit_file: Callable[..., str],
+    tmp_path: Path,
+    capsys,
+) -> None:
+    sha = commit_file(repo, "a.py", "def a():\n    return 1\n", "feat: a")
+    database_path = tmp_path / "data" / "agente.db"
+    config = _write_config(tmp_path, database_path)
+
+    assert (
+        cli.main(
+            [
+                "--config",
+                str(config),
+                "scan",
+                "--repo",
+                str(repo),
+                "--branch",
+                "main",
+                "--no-progress",
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+
+    exit_code = cli.main(
+        [
+            "--config",
+            str(config),
+            "analyze",
+            "--repo",
+            str(repo),
+            "--branch",
+            "main",
+            "--no-progress",
+        ]
+    )
+
+    assert exit_code == 0
+    output = capsys.readouterr().out
+    assert "Commits analizados: 1" in output
+    assert "Grupos de cambios pendientes: 1" in output
+
+    database = Database(database_path)
+    with AgentStore(database) as store:
+        analysis = store.analysis_for_sha(sha)
+        assert analysis is not None
+        assert analysis["classification"] == "MINOR"
 
 
 def test_cli_install_hook(repo: Path) -> None:

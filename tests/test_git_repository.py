@@ -3,7 +3,12 @@
 from collections.abc import Callable
 from pathlib import Path
 
-from agente_versionado.git_repository import GitRepository
+import pytest
+
+from agente_versionado.git_repository import (
+    FileTooLargeError,
+    GitRepository,
+)
 
 
 def test_branches_and_current_branch(
@@ -105,3 +110,58 @@ def test_show_merge_uses_first_parent(
 
     assert len(detail.commit.parents) == 2
     assert [change.path for change in detail.files] == ["rama.txt"]
+
+
+def test_latest_tag(repo: Path, git: Callable[..., str], commit_file: Callable[..., str]) -> None:
+    commit_file(repo, "a.txt", "uno\n", "uno")
+    repository = GitRepository(repo)
+    assert repository.latest_tag() is None
+
+    git(repo, "tag", "v0.1.0")
+    commit_file(repo, "b.txt", "dos\n", "dos")
+    git(repo, "tag", "v0.2.0")
+
+    assert repository.latest_tag() == "v0.2.0"
+
+
+def test_read_file_between_revisions(repo: Path, commit_file: Callable[..., str]) -> None:
+    first = commit_file(repo, "app.py", "x = 1\n", "uno")
+    second = commit_file(repo, "app.py", "x = 2\n", "dos")
+    repository = GitRepository(repo)
+
+    assert repository.read_file(first, "app.py", 1000) == "x = 1\n"
+    assert repository.read_file(second, "app.py", 1000) == "x = 2\n"
+    assert repository.read_file(first, "no-existe.py", 1000) is None
+
+
+def test_read_file_rejects_large_file(repo: Path, commit_file: Callable[..., str]) -> None:
+    sha = commit_file(repo, "grande.py", "x = 1\n" * 100, "grande")
+
+    with pytest.raises(FileTooLargeError):
+        GitRepository(repo).read_file(sha, "grande.py", 10)
+
+
+def test_patch_id_is_stable_across_cherry_pick(
+    repo: Path, git: Callable[..., str], commit_file: Callable[..., str]
+) -> None:
+    commit_file(repo, "base.txt", "base\n", "base")
+    git(repo, "checkout", "-q", "-b", "rama")
+    original = commit_file(repo, "nuevo.py", "def nueva():\n    return 42\n", "feat: nueva")
+    git(repo, "checkout", "-q", "main")
+    commit_file(repo, "main.txt", "principal\n", "avance en main")
+    git(repo, "cherry-pick", original)
+    duplicate = git(repo, "rev-parse", "HEAD").strip()
+    assert duplicate != original
+    repository = GitRepository(repo)
+
+    original_id = repository.patch_id(original, 1_000_000)
+    duplicate_id = repository.patch_id(duplicate, 1_000_000)
+
+    assert original_id is not None
+    assert original_id == duplicate_id
+
+
+def test_patch_id_none_when_diff_too_large(repo: Path, commit_file: Callable[..., str]) -> None:
+    sha = commit_file(repo, "grande.py", "x = 1\n" * 100, "grande")
+
+    assert GitRepository(repo).patch_id(sha, 10) is None

@@ -20,11 +20,13 @@ READ_ONLY_COMMANDS = frozenset(
     {
         "branch",
         "cat-file",
+        "describe",
         "diff",
         "diff-tree",
         "for-each-ref",
         "log",
         "merge-base",
+        "patch-id",
         "rev-list",
         "rev-parse",
         "show",
@@ -81,6 +83,7 @@ def run_git(
     *,
     timeout: float = DEFAULT_TIMEOUT,
     check: bool = True,
+    input_text: str | None = None,
 ) -> GitResult:
     """Ejecuta un comando Git de solo lectura.
 
@@ -90,6 +93,8 @@ def run_git(
         timeout: Segundos máximos de espera.
         check: Si es ``True``, lanza :class:`GitCommandError` cuando el comando
             termina con error.
+        input_text: Texto que se envía a la entrada estándar (por ejemplo, el
+            parche para ``git patch-id``).
 
     Raises:
         GitCommandError: Si el subcomando no está permitido, se agota el
@@ -112,6 +117,7 @@ def run_git(
             errors="replace",
             timeout=timeout,
             check=False,
+            input=input_text,
         )
     except FileNotFoundError as exc:
         raise GitNotFoundError("Git no está instalado o no está en el PATH") from exc

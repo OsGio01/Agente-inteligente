@@ -21,3 +21,7 @@ theme = "light"
 enabled_languages = ["python"]
 # Señales independientes necesarias para reportar confianza ALTA.
 high_confidence_signals = 2
+# Tamaño máximo de un archivo para analizarlo con ast (bytes).
+max_file_bytes = 512000
+# Tamaño máximo del parche para calcular su patch-id (bytes).
+max_patch_bytes = 1000000

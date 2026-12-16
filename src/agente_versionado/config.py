@@ -49,6 +49,8 @@ class AnalysisSection:
 
     enabled_languages: tuple[str, ...] = ("python",)
     high_confidence_signals: int = 2
+    max_file_bytes: int = 512_000
+    max_patch_bytes: int = 1_000_000
 
 
 @dataclass(frozen=True)

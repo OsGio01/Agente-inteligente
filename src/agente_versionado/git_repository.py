@@ -23,6 +23,10 @@ from agente_versionado.git_client import (
 _SHOW_FORMAT = "%H%x00%P%x00%an%x00%ae%x00%aI%x00%B%x1e"
 
 
+class FileTooLargeError(Exception):
+    """El archivo supera el límite configurado para su análisis."""
+
+
 @dataclass(frozen=True)
 class BranchInfo:
     """Rama local del repositorio."""
@@ -78,8 +82,16 @@ class GitRepository:
         self.main_branch = main_branch
         self.timeout = timeout
 
-    def _git(self, args: Sequence[str], *, check: bool = True) -> GitResult:
-        return run_git(args, cwd=self.path, timeout=self.timeout, check=check)
+    def _git(
+        self, args: Sequence[str], *, check: bool = True, input_text: str | None = None
+    ) -> GitResult:
+        return run_git(
+            args,
+            cwd=self.path,
+            timeout=self.timeout,
+            check=check,
+            input_text=input_text,
+        )
 
     @property
     def git_dir(self) -> Path:
@@ -137,6 +149,69 @@ class GitRepository:
             return []
         result = self._git(["rev-list", "--topo-order", "--reverse", *revs])
         return result.stdout.split()
+
+    def latest_tag(self) -> str | None:
+        """Etiqueta más reciente alcanzable desde HEAD, o ``None`` si no hay."""
+        result = self._git(["describe", "--tags", "--abbrev=0"], check=False)
+        if not result.ok:
+            return None
+        return result.stdout.strip() or None
+
+    def read_file(self, rev: str, path: str, max_bytes: int) -> str | None:
+        """Contenido de ``path`` en la revisión ``rev``.
+
+        Returns:
+            El texto del archivo, o ``None`` si no existe en esa revisión.
+
+        Raises:
+            FileTooLargeError: Si el archivo supera ``max_bytes``.
+        """
+        size = self._git(["cat-file", "-s", f"{rev}:{path}"], check=False)
+        if not size.ok:
+            return None
+        try:
+            if int(size.stdout.strip() or 0) > max_bytes:
+                raise FileTooLargeError(path)
+        except ValueError:
+            return None
+
+        content = self._git(["show", f"{rev}:{path}"], check=False)
+        if not content.ok:
+            return None
+        return content.stdout
+
+    def patch_diff(self, sha: str, max_bytes: int) -> str | None:
+        """Parche del commit (contra el primer padre en las fusiones).
+
+        Returns:
+            El parche, o ``None`` si está vacío o supera ``max_bytes``.
+        """
+        result = self._git(
+            [
+                "show",
+                "--no-color",
+                "--format=",
+                "--patch",
+                "-M",
+                "--diff-merges=first-parent",
+                sha,
+            ]
+        )
+        diff = result.stdout
+        if not diff.strip() or len(diff.encode("utf-8", errors="replace")) > max_bytes:
+            return None
+        return diff
+
+    def patch_id(self, sha: str, max_bytes: int) -> str | None:
+        """Identificador estable del parche, invariante ante rebase y cherry-pick."""
+        diff = self.patch_diff(sha, max_bytes)
+        if diff is None:
+            return None
+        result = self._git(["patch-id", "--stable"], input_text=diff, check=False)
+        if not result.ok:
+            return None
+        fields = result.stdout.split()
+        return fields[0] if fields else None
 
     def show_commit(self, sha: str) -> CommitDetail:
         """Obtiene metadatos y archivos afectados de un commit.

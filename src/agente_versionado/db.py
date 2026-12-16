@@ -11,7 +11,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 class DatabaseError(Exception):
@@ -137,7 +137,43 @@ CREATE TABLE integrations (
 CREATE INDEX idx_integrations_main ON integrations(main_branch, integrated);
 """
 
-MIGRATIONS: dict[int, str] = {1: _MIGRATION_1, 2: _MIGRATION_2}
+_MIGRATION_3 = """
+ALTER TABLE commits ADD COLUMN patch_id TEXT;
+CREATE INDEX idx_commits_patch_id ON commits(patch_id);
+
+ALTER TABLE analyses ADD COLUMN is_definitive INTEGER NOT NULL DEFAULT 1
+    CHECK (is_definitive IN (0, 1));
+ALTER TABLE analyses ADD COLUMN proposed_classification TEXT;
+ALTER TABLE analyses ADD COLUMN warnings TEXT NOT NULL DEFAULT '[]';
+
+CREATE UNIQUE INDEX idx_analyses_commit_unique ON analyses(commit_id);
+
+CREATE TABLE duplicate_pairs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    original_sha TEXT NOT NULL,
+    duplicate_sha TEXT NOT NULL,
+    method TEXT NOT NULL CHECK (method IN ('hash', 'patch_id')),
+    detected_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (original_sha, duplicate_sha, method)
+);
+
+CREATE TABLE change_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    classification TEXT NOT NULL
+        CHECK (classification IN ('MAJOR', 'MINOR', 'PATCH', 'SIN_INCREMENTO')),
+    confidence TEXT NOT NULL CHECK (confidence IN ('ALTA', 'MEDIA', 'BAJA')),
+    rationale TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE change_group_members (
+    group_id INTEGER NOT NULL REFERENCES change_groups(id) ON DELETE CASCADE,
+    commit_id INTEGER NOT NULL REFERENCES commits(id) ON DELETE CASCADE,
+    PRIMARY KEY (group_id, commit_id)
+);
+"""
+
+MIGRATIONS: dict[int, str] = {1: _MIGRATION_1, 2: _MIGRATION_2, 3: _MIGRATION_3}
 
 
 class Database:

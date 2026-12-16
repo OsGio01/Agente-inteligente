@@ -34,8 +34,9 @@ src/agente_versionado/       Código fuente
     storage.py               Consultas y transacciones SQLite
     scanner.py               Escaneo completo, incremental y reanudable
     hooks.py                 Instalación del hook post-commit
-    cli.py                   Comandos scan e install-hook
-    analyzer/                Análisis, clasificación y confianza (Sprint 3)
+    cli.py                   Comandos scan, analyze e install-hook
+    analyzer/                Análisis de diffs y API pública, clasificación, confianza,
+                             duplicados y agrupación de cambios pendientes
     versioning/              Acumulación, propuestas y aplicación (Sprint 4)
     ui/                      Interfaz gráfica PySide6
 tests/                       Pruebas automatizadas
@@ -65,11 +66,19 @@ Línea de comandos (también disponible como `agente-versionado-cli`):
 # Analiza cambios (primera vez: todo el historial; después: incremental)
 .\.venv\Scripts\python.exe -m agente_versionado.cli scan --repo . --branch main
 
+# Clasifica los commits detectados y calcula duplicados y cambios pendientes
+.\.venv\Scripts\python.exe -m agente_versionado.cli analyze --repo . --branch main
+
 # Opciones útiles
-#   --full          recorre todo el historial otra vez
-#   --retry-errors  reintenta eventos que fallaron
+#   --full          recorre todo el historial otra vez (scan)
+#   --retry-errors  reintenta eventos que fallaron (scan)
 #   --no-progress   oculta la barra de progreso
 ```
+
+`analyze` es incremental: omite los commits que ya tienen análisis y requiere
+haber ejecutado `scan` antes. Guarda clasificación, confianza, evidencias y
+justificación por commit, además de los pares duplicados y el grupo de cambios
+pendientes (commits integrados en `main` posteriores a la última etiqueta).
 
 ## Pruebas
 
@@ -83,3 +92,7 @@ Línea de comandos (también disponible como `agente-versionado-cli`):
 - Sprint 2: integración Git de solo lectura, hook `post-commit` con spool,
   escaneo completo/incremental reanudable con progreso e integraciones en la
   rama principal.
+- Sprint 3: análisis del diff y de la API pública Python con `ast`, señales del
+  mensaje, clasificación SemVer con confianza y evidencias, detección de
+  duplicados por `patch-id`, agrupación de cambios pendientes y comando
+  `analyze`.

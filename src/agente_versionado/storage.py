@@ -7,9 +7,11 @@ transacción.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
+from agente_versionado.analyzer.models import AnalysisResult
 from agente_versionado.db import Database
 from agente_versionado.git_repository import CommitInfo, FileChange
 
@@ -22,6 +24,27 @@ class EventRecord:
     sha: str
     branch: str | None
     source: str
+
+
+@dataclass(frozen=True)
+class CommitRecord:
+    """Commit registrado que aún no tiene análisis."""
+
+    id: int
+    sha: str
+    branch: str
+    committed_at: str
+    patch_id: str | None
+
+
+@dataclass(frozen=True)
+class PendingAnalysisRecord:
+    """Commit analizado e integrado en la rama principal."""
+
+    id: int
+    sha: str
+    classification: str
+    confidence: str
 
 
 class AgentStore:
@@ -48,6 +71,202 @@ class AgentStore:
 
     def count_commits(self) -> int:
         return int(self.connection.execute("SELECT COUNT(*) FROM commits").fetchone()[0])
+
+    def commits_without_analysis(self) -> list[CommitRecord]:
+        rows = self.connection.execute(
+            """
+            SELECT c.id, c.sha, c.branch, c.committed_at, c.patch_id
+            FROM commits c
+            LEFT JOIN analyses a ON a.commit_id = c.id
+            WHERE a.id IS NULL AND c.state != 'descartado'
+            ORDER BY c.id
+            """
+        ).fetchall()
+        return [
+            CommitRecord(
+                id=row["id"],
+                sha=row["sha"],
+                branch=row["branch"],
+                committed_at=row["committed_at"],
+                patch_id=row["patch_id"],
+            )
+            for row in rows
+        ]
+
+    def commit_files(self, commit_id: int) -> list[FileChange]:
+        rows = self.connection.execute(
+            """
+            SELECT path, old_path, status, additions, deletions, is_binary
+            FROM commit_files
+            WHERE commit_id = ?
+            ORDER BY id
+            """,
+            (commit_id,),
+        ).fetchall()
+        return [
+            FileChange(
+                path=row["path"],
+                old_path=row["old_path"],
+                status=row["status"],
+                additions=row["additions"],
+                deletions=row["deletions"],
+                is_binary=bool(row["is_binary"]),
+            )
+            for row in rows
+        ]
+
+    def set_patch_id(self, commit_id: int, patch_id: str) -> None:
+        with self.connection:
+            self.connection.execute(
+                "UPDATE commits SET patch_id = ? WHERE id = ?", (patch_id, commit_id)
+            )
+
+    def commits_with_patch_id(self) -> list[tuple[str, str]]:
+        rows = self.connection.execute(
+            """
+            SELECT sha, patch_id FROM commits
+            WHERE patch_id IS NOT NULL
+            ORDER BY committed_at, id
+            """
+        ).fetchall()
+        return [(row["sha"], row["patch_id"]) for row in rows]
+
+    # Análisis -----------------------------------------------------------------
+
+    def save_analysis(self, commit_id: int, result: AnalysisResult) -> bool:
+        """Guarda el análisis de un commit y lo marca como analizado.
+
+        Returns:
+            ``True`` si el análisis era nuevo.
+        """
+        evidence = json.dumps([item.to_dict() for item in result.evidence], ensure_ascii=False)
+        warnings = json.dumps(list(result.warnings), ensure_ascii=False)
+        with self.connection:
+            cursor = self.connection.execute(
+                """
+                INSERT OR IGNORE INTO analyses
+                    (commit_id, classification, confidence, justification, evidence,
+                     is_definitive, proposed_classification, warnings)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    commit_id,
+                    result.classification.value,
+                    result.confidence.value,
+                    result.justification,
+                    evidence,
+                    int(result.is_definitive),
+                    result.proposed_classification.value,
+                    warnings,
+                ),
+            )
+            if cursor.rowcount == 0:
+                return False
+            self.connection.execute(
+                "UPDATE commits SET state = 'analizado' WHERE id = ?", (commit_id,)
+            )
+        return True
+
+    def analysis_count(self) -> int:
+        return int(self.connection.execute("SELECT COUNT(*) FROM analyses").fetchone()[0])
+
+    def analysis_for_sha(self, sha: str) -> dict[str, object] | None:
+        row = self.connection.execute(
+            """
+            SELECT a.* FROM analyses a
+            JOIN commits c ON c.id = a.commit_id
+            WHERE c.sha = ?
+            """,
+            (sha,),
+        ).fetchone()
+        if row is None:
+            return None
+        result = dict(row)
+        result["evidence"] = json.loads(result["evidence"])
+        result["warnings"] = json.loads(result["warnings"])
+        result["is_definitive"] = bool(result["is_definitive"])
+        return result
+
+    def pending_analyzed_commits(self, main_branch: str) -> list[PendingAnalysisRecord]:
+        rows = self.connection.execute(
+            """
+            SELECT c.id, c.sha, a.classification, a.confidence
+            FROM commits c
+            JOIN analyses a ON a.commit_id = c.id
+            JOIN integrations i ON i.commit_sha = c.sha
+                AND i.main_branch = ? AND i.integrated = 1
+            ORDER BY c.id
+            """,
+            (main_branch,),
+        ).fetchall()
+        return [
+            PendingAnalysisRecord(
+                id=row["id"],
+                sha=row["sha"],
+                classification=row["classification"],
+                confidence=row["confidence"],
+            )
+            for row in rows
+        ]
+
+    # Duplicados y grupos ------------------------------------------------------
+
+    def replace_duplicate_pairs(self, pairs: Sequence[tuple[str, str, str]]) -> None:
+        with self.connection:
+            self.connection.execute("DELETE FROM duplicate_pairs")
+            self.connection.executemany(
+                """
+                INSERT OR IGNORE INTO duplicate_pairs (original_sha, duplicate_sha, method)
+                VALUES (?, ?, ?)
+                """,
+                pairs,
+            )
+
+    def duplicate_pairs(self) -> list[tuple[str, str, str]]:
+        rows = self.connection.execute(
+            """
+            SELECT original_sha, duplicate_sha, method
+            FROM duplicate_pairs
+            ORDER BY id
+            """
+        ).fetchall()
+        return [(row["original_sha"], row["duplicate_sha"], row["method"]) for row in rows]
+
+    def replace_change_groups(self, groups: Sequence[tuple[str, str, str, Sequence[int]]]) -> None:
+        with self.connection:
+            self.connection.execute("DELETE FROM change_groups")
+            for classification, confidence, rationale, commit_ids in groups:
+                cursor = self.connection.execute(
+                    """
+                    INSERT INTO change_groups (classification, confidence, rationale)
+                    VALUES (?, ?, ?)
+                    """,
+                    (classification, confidence, rationale),
+                )
+                self.connection.executemany(
+                    "INSERT INTO change_group_members (group_id, commit_id) VALUES (?, ?)",
+                    [(cursor.lastrowid, commit_id) for commit_id in commit_ids],
+                )
+
+    def change_groups(self) -> list[tuple[str, str, str, list[int]]]:
+        groups = self.connection.execute(
+            "SELECT id, classification, confidence, rationale FROM change_groups ORDER BY id"
+        ).fetchall()
+        result: list[tuple[str, str, str, list[int]]] = []
+        for group in groups:
+            members = self.connection.execute(
+                "SELECT commit_id FROM change_group_members WHERE group_id = ? ORDER BY commit_id",
+                (group["id"],),
+            ).fetchall()
+            result.append(
+                (
+                    group["classification"],
+                    group["confidence"],
+                    group["rationale"],
+                    [member["commit_id"] for member in members],
+                )
+            )
+        return result
 
     def record_commit(
         self, event_id: int, commit: CommitInfo, files: Sequence[FileChange], branch: str
