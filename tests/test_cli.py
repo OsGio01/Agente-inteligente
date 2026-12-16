@@ -1,0 +1,70 @@
+"""Pruebas de la interfaz de línea de comandos."""
+
+from collections.abc import Callable
+from pathlib import Path
+
+from agente_versionado import cli
+from agente_versionado.db import Database
+from agente_versionado.storage import AgentStore
+
+
+def _write_config(tmp_path: Path, database_path: Path) -> Path:
+    config = tmp_path / "config.toml"
+    config.write_text(f'[database]\npath = "{database_path.as_posix()}"\n', encoding="utf-8")
+    return config
+
+
+def test_cli_scan(
+    repo: Path,
+    commit_file: Callable[..., str],
+    tmp_path: Path,
+    capsys,
+) -> None:
+    commit_file(repo, "a.py", "print(1)\n", "feat: uno")
+    database_path = tmp_path / "data" / "agente.db"
+    config = _write_config(tmp_path, database_path)
+
+    exit_code = cli.main(
+        [
+            "--config",
+            str(config),
+            "scan",
+            "--repo",
+            str(repo),
+            "--branch",
+            "main",
+            "--no-progress",
+        ]
+    )
+
+    assert exit_code == 0
+    output = capsys.readouterr().out
+    assert "Commits analizados: 1" in output
+
+    database = Database(database_path)
+    with AgentStore(database) as store:
+        assert store.count_commits() == 1
+
+
+def test_cli_install_hook(repo: Path) -> None:
+    exit_code = cli.main(["install-hook", "--repo", str(repo)])
+
+    assert exit_code == 0
+    assert (repo / ".git" / "hooks" / "post-commit").exists()
+
+
+def test_cli_scan_invalid_repository(tmp_path: Path, capsys) -> None:
+    exit_code = cli.main(["scan", "--repo", str(tmp_path), "--no-progress"])
+
+    assert exit_code == 1
+    assert "Error:" in capsys.readouterr().err
+
+
+def test_cli_invalid_config(tmp_path: Path, capsys) -> None:
+    config = tmp_path / "config.toml"
+    config.write_text("[app]\nmain_branch = 5\n", encoding="utf-8")
+
+    exit_code = cli.main(["--config", str(config), "scan", "--no-progress"])
+
+    assert exit_code == 2
+    assert "Error de configuración" in capsys.readouterr().err

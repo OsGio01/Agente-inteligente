@@ -11,7 +11,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class DatabaseError(Exception):
@@ -88,7 +88,56 @@ CREATE INDEX idx_proposals_status ON proposals(status);
 CREATE INDEX idx_checkpoints_operation ON checkpoints(operation_id);
 """
 
-MIGRATIONS: dict[int, str] = {1: _MIGRATION_1}
+_MIGRATION_2 = """
+CREATE TABLE commit_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sha TEXT NOT NULL UNIQUE,
+    branch TEXT,
+    source TEXT NOT NULL CHECK (source IN ('hook', 'reconciliacion', 'manual')),
+    status TEXT NOT NULL DEFAULT 'pendiente'
+        CHECK (status IN ('pendiente', 'procesado', 'error')),
+    error TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    processed_at TEXT
+);
+
+CREATE INDEX idx_commit_events_status ON commit_events(status);
+
+CREATE TABLE repo_state (
+    repo_path TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    last_commit_sha TEXT,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (repo_path, branch)
+);
+
+CREATE TABLE commit_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    commit_id INTEGER NOT NULL REFERENCES commits(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    old_path TEXT,
+    status TEXT NOT NULL,
+    additions INTEGER NOT NULL DEFAULT 0,
+    deletions INTEGER NOT NULL DEFAULT 0,
+    is_binary INTEGER NOT NULL DEFAULT 0 CHECK (is_binary IN (0, 1)),
+    UNIQUE (commit_id, path, old_path)
+);
+
+CREATE INDEX idx_commit_files_commit ON commit_files(commit_id);
+
+CREATE TABLE integrations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    commit_sha TEXT NOT NULL,
+    main_branch TEXT NOT NULL,
+    integrated INTEGER NOT NULL CHECK (integrated IN (0, 1)),
+    detected_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (commit_sha, main_branch)
+);
+
+CREATE INDEX idx_integrations_main ON integrations(main_branch, integrated);
+"""
+
+MIGRATIONS: dict[int, str] = {1: _MIGRATION_1, 2: _MIGRATION_2}
 
 
 class Database:

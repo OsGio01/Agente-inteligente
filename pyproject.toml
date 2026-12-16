@@ -21,6 +21,7 @@ dev = [
 
 [project.scripts]
 agente-versionado = "agente_versionado.main:main"
+agente-versionado-cli = "agente_versionado.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

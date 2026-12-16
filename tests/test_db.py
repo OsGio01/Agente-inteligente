@@ -6,7 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from agente_versionado.db import SCHEMA_VERSION, Database
+from agente_versionado.db import (
+    MIGRATIONS,
+    SCHEMA_VERSION,
+    Database,
+    DatabaseError,
+)
 
 
 @pytest.fixture
@@ -31,6 +36,10 @@ def test_initialize_creates_schema(database: Database) -> None:
         "applied_versions",
         "operations",
         "checkpoints",
+        "commit_events",
+        "repo_state",
+        "commit_files",
+        "integrations",
     } <= tables
 
 
@@ -90,3 +99,41 @@ def test_valid_commit_and_analysis_are_stored(database: Database) -> None:
 
     assert result["sha"] == "abc123"
     assert result["classification"] == "MINOR"
+
+
+def _tables(database: Database) -> set[str]:
+    with closing(database.connect()) as connection:
+        return {
+            row["name"]
+            for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        }
+
+
+def test_migrates_from_v1(tmp_path: Path) -> None:
+    path = tmp_path / "v1.db"
+    connection = sqlite3.connect(path)
+    connection.execute("CREATE TABLE schema_version (version INTEGER NOT NULL)")
+    connection.executescript(MIGRATIONS[1])
+    connection.execute("INSERT INTO schema_version (version) VALUES (1)")
+    connection.commit()
+    connection.close()
+
+    database = Database(path)
+    assert database.initialize() == SCHEMA_VERSION
+
+    with closing(database.connect()) as connection:
+        version = connection.execute("SELECT MAX(version) FROM schema_version").fetchone()[0]
+
+    assert version == SCHEMA_VERSION
+    assert {"commit_events", "repo_state", "commit_files", "integrations"} <= _tables(database)
+
+
+def test_rejects_newer_schema(tmp_path: Path) -> None:
+    database = Database(tmp_path / "futuro.db")
+    database.initialize()
+
+    with closing(database.connect()) as connection, connection:
+        connection.execute("INSERT INTO schema_version (version) VALUES (99)")
+
+    with pytest.raises(DatabaseError, match="solo soporta"):
+        database.initialize()

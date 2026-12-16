@@ -34,13 +34,19 @@ se comunica con los demás mediante datos almacenados en SQLite.
 └──────────────────────────────┘
 ```
 
-## Módulos creados en el Sprint 1
+## Módulos del proyecto
 
 | Módulo | Responsabilidad |
 |---|---|
 | `config.py` | Lee y valida `config/config.toml` con `tomllib`; devuelve dataclasses inmutables. |
-| `db.py` | Conexión SQLite, esquema inicial y migraciones incrementales. |
-| `git_client.py` | Integración Git de solo lectura y hook `post-commit` (Sprint 2). |
+| `db.py` | Conexión SQLite, esquema y migraciones incrementales (versión 2). |
+| `git_client.py` | Ejecutor seguro de comandos Git de solo lectura: lista blanca, timeout y errores tipados. |
+| `git_repository.py` | Lectura estructurada del repositorio: ramas, commits, archivos afectados e integración en la rama principal. |
+| `events.py` | Spool de eventos del hook `post-commit` y su ingesta en SQLite. |
+| `storage.py` | Consultas y transacciones sobre la base de datos (commits, eventos, marcadores, integraciones). |
+| `scanner.py` | Orquesta ingesta, reconciliación, procesamiento con progreso y actualización de marcadores. |
+| `hooks.py` | Plantilla e instalación del hook `post-commit` (con respaldo del hook anterior). |
+| `cli.py` | Comandos `scan` e `install-hook` con barra de progreso en terminal. |
 | `analyzer/` | Análisis de diffs, API pública, clasificación SemVer, confianza y duplicados (Sprint 3). |
 | `versioning/` | Acumulación de cambios, propuestas, autorización y aplicación (Sprint 4). |
 | `ui/main_window.py` | Ventana principal con las secciones Cambios, Propuestas y Registro. |
@@ -88,6 +94,57 @@ El agente no mantiene procesos permanentes ni vigilancia continua: se activa
 por eventos (hook `post-commit`) o por solicitud del usuario, y el análisis es
 incremental para evitar trabajo repetido.
 
+## Sprint 2: integración con Git
+
+### Acceso seguro a Git
+
+Todo comando pasa por `run_git` (`git_client.py`), que solo admite subcomandos de
+consulta (`rev-list`, `show`, `for-each-ref`, `cat-file`, `rev-parse`, etc.),
+aplica un timeout y captura la salida en UTF-8 con reemplazo de caracteres
+inválidos. Las operaciones que modifiquen el repositorio no pasan por este
+módulo: se implementarán en el Sprint 4 con autorización explícita.
+
+### Flujo de eventos
+
+1. El hook `post-commit` escribe `.git/agente/events/<sha>.event` con el SHA, la
+   rama y la fecha. Termina siempre con código 0: un fallo del agente nunca
+   bloquea el commit.
+2. `EventSpool.ingest` encola cada evento en `commit_events` y borra el archivo.
+3. `Scanner.scan` reconcilia el historial y procesa los eventos pendientes:
+   metadatos y archivos afectados se guardan en `commits` y `commit_files`.
+4. Al terminar, se actualizan los marcadores por rama y la pertenencia de cada
+   commit a la rama principal en `integrations`.
+
+### Escaneo completo, incremental y reanudable
+
+- La primera ejecución recorre **todo el historial de todas las ramas locales**,
+  deduplicado por SHA.
+- Las siguientes usan `repo_state.last_commit_sha` y leen solo
+  `<marcador>..<rama>`. Si el marcador ya no existe (rebase o force-push), esa
+  rama se relee completa, omitiendo los commits ya guardados.
+- Si el proceso se interrumpe, los eventos siguen pendientes y los marcadores no
+  avanzan: la siguiente ejecución continúa desde el avance guardado sin repetir
+  análisis.
+- La barra de progreso se alimenta de un callback (`ScanProgress`), reutilizable
+  por la interfaz gráfica; en la CLI se dibuja solo si la terminal lo soporta.
+
+### Integraciones en la rama principal
+
+Tras cada escaneo se obtiene una sola vez el conjunto de SHA alcanzables desde
+la rama principal (`git rev-list main`) y se compara con los commits
+registrados. Un commit pasa a `integrated = 1` cuando su rama se fusiona, sin
+volver a analizarlo. Así se distingue lo integrado de lo que sigue en ramas de
+trabajo.
+
+### Persistencia v2
+
+| Tabla | Contenido |
+|---|---|
+| `commit_events` | Eventos del hook o de reconciliación, con estado y error trazable. |
+| `repo_state` | Marcador del último commit procesado por repositorio y rama. |
+| `commit_files` | Archivos afectados por commit (estado, líneas ±, binario). |
+| `integrations` | Pertenencia de cada commit a la rama principal. |
+
 ## Flujo previsto del MVP
 
 1. El hook `post-commit` (o la reconciliación) registra un commit en SQLite.
@@ -103,7 +160,14 @@ incremental para evitar trabajo repetido.
 ## Pruebas
 
 - `tests/test_config.py`: valores por defecto, lectura TOML y errores de validación.
-- `tests/test_db.py`: creación del esquema, idempotencia, claves foráneas y restricciones.
+- `tests/test_db.py`: esquema, idempotencia, claves foráneas, restricciones y migración v1→v2.
+- `tests/test_git_client.py`: descubrimiento del repositorio, lista blanca, errores y timeout.
+- `tests/test_git_repository.py`: ramas, orden de commits, metadatos, renombrados, binarios y merges.
+- `tests/test_events.py`: lectura e ingesta del spool sin duplicados.
+- `tests/test_storage.py`: eventos, commits, marcadores e integraciones.
+- `tests/test_hooks.py`: instalación, respaldo y ejecución real del hook.
+- `tests/test_scanner.py`: escaneo completo, incremental, reanudación, progreso e integraciones.
+- `tests/test_cli.py`: comandos `scan` e `install-hook` de extremo a extremo.
 - `tests/test_ui.py`: construcción de la ventana con las secciones esperadas.
 
 La interfaz se prueba con `pytest-qt` y el backend `offscreen` de Qt, definido en

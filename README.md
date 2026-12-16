@@ -28,7 +28,13 @@ docs/arquitectura.md         Decisiones técnicas y diseño
 src/agente_versionado/       Código fuente
     config.py                Carga de configuración TOML
     db.py                    Persistencia SQLite y migraciones
-    git_client.py            Integración Git (Sprint 2)
+    git_client.py            Ejecución segura de comandos Git de solo lectura
+    git_repository.py        Ramas, commits, archivos e integraciones
+    events.py                Spool de eventos del hook post-commit
+    storage.py               Consultas y transacciones SQLite
+    scanner.py               Escaneo completo, incremental y reanudable
+    hooks.py                 Instalación del hook post-commit
+    cli.py                   Comandos scan e install-hook
     analyzer/                Análisis, clasificación y confianza (Sprint 3)
     versioning/              Acumulación, propuestas y aplicación (Sprint 4)
     ui/                      Interfaz gráfica PySide6
@@ -44,8 +50,25 @@ python -m venv .venv
 
 ## Uso
 
+Interfaz gráfica:
+
 ```powershell
 .\.venv\Scripts\python.exe -m agente_versionado
+```
+
+Línea de comandos (también disponible como `agente-versionado-cli`):
+
+```powershell
+# Instala el hook post-commit en el repositorio
+.\.venv\Scripts\python.exe -m agente_versionado.cli install-hook --repo .
+
+# Analiza cambios (primera vez: todo el historial; después: incremental)
+.\.venv\Scripts\python.exe -m agente_versionado.cli scan --repo . --branch main
+
+# Opciones útiles
+#   --full          recorre todo el historial otra vez
+#   --retry-errors  reintenta eventos que fallaron
+#   --no-progress   oculta la barra de progreso
 ```
 
 ## Pruebas
@@ -56,5 +79,7 @@ python -m venv .venv
 
 ## Estado
 
-Sprint 1 completado: entorno, estructura, configuración TOML, base SQLite,
-ventana base de la interfaz y pruebas iniciales.
+- Sprint 1: entorno, estructura, configuración TOML, SQLite, ventana base y pruebas.
+- Sprint 2: integración Git de solo lectura, hook `post-commit` con spool,
+  escaneo completo/incremental reanudable con progreso e integraciones en la
+  rama principal.
