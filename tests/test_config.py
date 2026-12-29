@@ -76,3 +76,25 @@ def test_invalid_configuration_raises(tmp_path: Path, content: str, message: str
 
     with pytest.raises(ConfigError, match=message):
         load_config(path)
+
+
+def test_versioning_defaults_and_values(tmp_path: Path) -> None:
+    config = load_config(tmp_path / "no-existe.toml")
+    assert config.versioning.tag_prefix == "v"
+    assert config.versioning.version_file == ""
+    assert config.versioning.initial_version == "0.0.0"
+
+    path = tmp_path / "config.toml"
+    path.write_text(
+        """
+[versioning]
+tag_prefix = "ver-"
+version_file = "pyproject.toml"
+initial_version = "1.0.0"
+""",
+        encoding="utf-8",
+    )
+    config = load_config(path)
+    assert config.versioning.tag_prefix == "ver-"
+    assert config.versioning.version_file == "pyproject.toml"
+    assert config.versioning.initial_version == "1.0.0"

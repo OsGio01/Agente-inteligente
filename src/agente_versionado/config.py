@@ -54,6 +54,15 @@ class AnalysisSection:
 
 
 @dataclass(frozen=True)
+class VersioningSection:
+    """Parámetros para propuestas y aplicación de versiones."""
+
+    tag_prefix: str = "v"
+    version_file: str = ""
+    initial_version: str = "0.0.0"
+
+
+@dataclass(frozen=True)
 class AppConfig:
     """Configuración completa del agente."""
 
@@ -61,6 +70,7 @@ class AppConfig:
     database: DatabaseSection = field(default_factory=DatabaseSection)
     ui: UiSection = field(default_factory=UiSection)
     analysis: AnalysisSection = field(default_factory=AnalysisSection)
+    versioning: VersioningSection = field(default_factory=VersioningSection)
 
 
 _SECTIONS: dict[str, type] = {
@@ -68,6 +78,7 @@ _SECTIONS: dict[str, type] = {
     "database": DatabaseSection,
     "ui": UiSection,
     "analysis": AnalysisSection,
+    "versioning": VersioningSection,
 }
 
 

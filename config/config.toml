@@ -25,3 +25,11 @@ high_confidence_signals = 2
 max_file_bytes = 512000
 # Tamaño máximo del parche para calcular su patch-id (bytes).
 max_patch_bytes = 1000000
+
+[versioning]
+# Prefijo de las etiquetas de versión (por ejemplo, "v" para v1.2.3).
+tag_prefix = "v"
+# Archivo donde se escribe la versión. Vacío para autodetección.
+version_file = ""
+# Versión inicial cuando no hay versiones oficiales previas.
+initial_version = "0.0.0"

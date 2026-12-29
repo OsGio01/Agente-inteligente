@@ -150,12 +150,23 @@ class GitRepository:
         result = self._git(["rev-list", "--topo-order", "--reverse", *revs])
         return result.stdout.split()
 
-    def latest_tag(self) -> str | None:
-        """Etiqueta más reciente alcanzable desde HEAD, o ``None`` si no hay."""
-        result = self._git(["describe", "--tags", "--abbrev=0"], check=False)
+    def latest_tag(self, prefix: str = "v") -> str | None:
+        """Etiqueta SemVer más reciente alcanzable desde HEAD."""
+        result = self._git(
+            ["describe", "--tags", "--abbrev=0", f"--match={prefix}*"],
+            check=False,
+        )
         if not result.ok:
+            # Compatibilidad: repos sin prefijo o tags no semánticas.
+            result = self._git(["describe", "--tags", "--abbrev=0"], check=False)
+            if not result.ok:
+                return None
+        tag = result.stdout.strip() or None
+        if tag is None:
             return None
-        return result.stdout.strip() or None
+        if prefix and not tag.startswith(prefix):
+            return None
+        return tag
 
     def read_file(self, rev: str, path: str, max_bytes: int) -> str | None:
         """Contenido de ``path`` en la revisión ``rev``.

@@ -11,7 +11,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 class DatabaseError(Exception):
@@ -173,7 +173,40 @@ CREATE TABLE change_group_members (
 );
 """
 
-MIGRATIONS: dict[int, str] = {1: _MIGRATION_1, 2: _MIGRATION_2, 3: _MIGRATION_3}
+_MIGRATION_4 = """
+ALTER TABLE proposals ADD COLUMN kind TEXT NOT NULL DEFAULT 'release'
+    CHECK (kind IN ('release', 'baseline'));
+ALTER TABLE proposals ADD COLUMN version_file TEXT;
+ALTER TABLE proposals ADD COLUMN snapshot_json TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE proposals ADD COLUMN warnings_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE proposals ADD COLUMN files_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE proposals ADD COLUMN decided_at TEXT;
+ALTER TABLE proposals ADD COLUMN decision_note TEXT;
+ALTER TABLE proposals ADD COLUMN invalidated_reason TEXT;
+
+CREATE TABLE proposal_commits (
+    proposal_id INTEGER NOT NULL REFERENCES proposals(id) ON DELETE CASCADE,
+    commit_id INTEGER NOT NULL REFERENCES commits(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    PRIMARY KEY (proposal_id, commit_id)
+);
+
+CREATE INDEX idx_proposal_commits_commit ON proposal_commits(commit_id);
+
+ALTER TABLE operations ADD COLUMN proposal_id INTEGER REFERENCES proposals(id);
+
+ALTER TABLE applied_versions ADD COLUMN kind TEXT NOT NULL DEFAULT 'release'
+    CHECK (kind IN ('release', 'baseline'));
+
+CREATE UNIQUE INDEX idx_checkpoints_operation_step ON checkpoints(operation_id, step);
+"""
+
+MIGRATIONS: dict[int, str] = {
+    1: _MIGRATION_1,
+    2: _MIGRATION_2,
+    3: _MIGRATION_3,
+    4: _MIGRATION_4,
+}
 
 
 class Database:

@@ -4,12 +4,19 @@ Comandos disponibles:
 
 - ``scan``: detecta los commits del repositorio (con barra de progreso).
 - ``analyze``: clasifica los commits detectados según Semantic Versioning.
+- ``propose``: genera una propuesta de versión a partir de cambios pendientes.
+- ``proposals``: lista propuestas de versión.
+- ``show-proposal``: muestra el detalle de una propuesta.
+- ``decide``: registra una decisión explícita sobre una propuesta.
+- ``apply``: aplica una propuesta autorizada y vigente.
+- ``baseline``: registra una línea base de versión para un proyecto existente.
 - ``install-hook``: instala el hook ``post-commit``.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 from typing import TextIO
@@ -23,6 +30,8 @@ from agente_versionado.git_repository import GitRepository
 from agente_versionado.hooks import install_hook
 from agente_versionado.scanner import ScanError, Scanner, ScanSummary
 from agente_versionado.storage import AgentStore
+from agente_versionado.versioning.applier import VersionApplier
+from agente_versionado.versioning.service import VersioningError, VersioningService
 
 
 class ProgressBar:
@@ -68,6 +77,37 @@ def build_parser() -> argparse.ArgumentParser:
         "analyze", help="Clasifica los commits detectados según Semantic Versioning"
     )
     _add_repository_arguments(analyze)
+
+    propose = subparsers.add_parser(
+        "propose", help="Genera una propuesta de versión para los cambios pendientes"
+    )
+    _add_repository_arguments(propose)
+
+    proposals = subparsers.add_parser("proposals", help="Lista las propuestas de versión")
+    _add_repository_arguments(proposals)
+
+    show = subparsers.add_parser("show-proposal", help="Muestra una propuesta de versión")
+    _add_repository_arguments(show)
+    show.add_argument("id", type=int, help="ID de la propuesta")
+
+    decide = subparsers.add_parser("decide", help="Registra una decisión sobre una propuesta")
+    _add_repository_arguments(decide)
+    decide.add_argument("id", type=int, help="ID de la propuesta")
+    decide.add_argument(
+        "decision",
+        choices=["approve", "reject", "postpone"],
+        help="Decisión explícita del desarrollador",
+    )
+    decide.add_argument("--note", help="Nota opcional de la decisión")
+
+    apply_cmd = subparsers.add_parser("apply", help="Aplica una propuesta autorizada")
+    _add_repository_arguments(apply_cmd)
+    apply_cmd.add_argument("id", type=int, help="ID de la propuesta autorizada")
+
+    baseline = subparsers.add_parser(
+        "baseline", help="Crea una propuesta de línea base para un proyecto existente"
+    )
+    _add_repository_arguments(baseline)
 
     hook = subparsers.add_parser(
         "install-hook", help="Instala el hook post-commit en el repositorio"
@@ -118,6 +158,7 @@ def main(argv: list[str] | None = None) -> int:
         database = Database(config.database.path)
         database.initialize()
         with AgentStore(database) as store:
+            versioning = VersioningService(repository, store, config.versioning)
             progress_bar = None if args.no_progress or not sys.stderr.isatty() else ProgressBar()
 
             if args.command == "analyze":
@@ -147,37 +188,85 @@ def main(argv: list[str] | None = None) -> int:
                 _print_analysis_summary(analysis_summary)
                 return 0
 
-            if args.retry_errors:
-                retried = store.reset_error_events()
-                if retried:
-                    print(f"Reintentando {retried} evento(s) con error.")
+            if args.command == "scan":
+                if args.retry_errors:
+                    retried = store.reset_error_events()
+                    if retried:
+                        print(f"Reintentando {retried} evento(s) con error.")
 
-            spool = EventSpool(repository.git_dir)
-            scanner = Scanner(
-                repository,
-                store,
-                spool,
-                progress=(
-                    (
-                        lambda progress: progress_bar.update(
-                            progress.processed,
-                            progress.total,
-                            progress.branch or "-",
-                            progress.sha,
+                spool = EventSpool(repository.git_dir)
+                scanner = Scanner(
+                    repository,
+                    store,
+                    spool,
+                    progress=(
+                        (
+                            lambda progress: progress_bar.update(
+                                progress.processed,
+                                progress.total,
+                                progress.branch or "-",
+                                progress.sha,
+                            )
                         )
-                    )
-                    if progress_bar is not None
-                    else None
-                ),
-            )
-            try:
-                summary = scanner.scan(full=args.full)
-            finally:
-                if progress_bar is not None:
-                    progress_bar.close()
+                        if progress_bar is not None
+                        else None
+                    ),
+                )
+                try:
+                    summary = scanner.scan(full=args.full)
+                finally:
+                    if progress_bar is not None:
+                        progress_bar.close()
+                _print_scan_summary(summary)
+                return 0
 
-        _print_scan_summary(summary)
-        return 0
+            if args.command == "propose":
+                proposal = versioning.create_release_proposal()
+                _print_proposal(proposal)
+                return 0
+
+            if args.command == "proposals":
+                proposals = store.list_proposals()
+                if not proposals:
+                    print("No hay propuestas registradas.")
+                    return 0
+                for proposal in proposals:
+                    print(
+                        f"#{proposal.id} [{proposal.status}] {proposal.kind} "
+                        f"{proposal.previous_version} -> {proposal.proposed_version} "
+                        f"({proposal.bump}, {proposal.confidence})"
+                    )
+                return 0
+
+            if args.command == "show-proposal":
+                proposal = store.get_proposal(args.id)
+                if proposal is None:
+                    print(f"No existe la propuesta #{args.id}.", file=sys.stderr)
+                    return 1
+                _print_proposal(proposal, verbose=True)
+                return 0
+
+            if args.command == "decide":
+                proposal = versioning.decide(args.id, args.decision, note=args.note)
+                print(f"Propuesta #{proposal.id} actualizada: {proposal.status}.")
+                return 0
+
+            if args.command == "apply":
+                applier = VersionApplier(repository, store, versioning)
+                result = applier.apply(args.id)
+                print(f"Propuesta #{result.proposal_id} aplicada.")
+                print(f"Versión: {result.version}")
+                print(f"Etiqueta: {result.tag}")
+                print(f"Commit: {result.commit_sha}")
+                return 0
+
+            if args.command == "baseline":
+                proposal = versioning.create_baseline_proposal()
+                _print_proposal(proposal)
+                return 0
+
+        print(f"Comando no soportado: {args.command}", file=sys.stderr)
+        return 2
     except KeyboardInterrupt:
         print(
             "\nOperación interrumpida. El avance quedó guardado; "
@@ -185,7 +274,7 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 130
-    except (GitError, ScanError, DatabaseError, OSError) as exc:
+    except (GitError, ScanError, DatabaseError, VersioningError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
@@ -207,6 +296,34 @@ def _print_analysis_summary(summary: AnalysisSummary) -> None:
     print(f"Duplicados detectados: {summary.duplicates}")
     print(f"Grupos de cambios pendientes: {summary.groups}")
     print(f"Cambios pendientes de versión: {summary.pending}")
+
+
+def _print_proposal(proposal, verbose: bool = False) -> None:
+    print(f"Propuesta #{proposal.id} [{proposal.status}] ({proposal.kind})")
+    print(f"Versión actual: {proposal.previous_version}")
+    print(f"Versión propuesta: {proposal.proposed_version}")
+    print(f"Incremento: {proposal.bump}")
+    print(f"Confianza: {proposal.confidence}")
+    print(f"Justificación: {proposal.justification}")
+    if proposal.version_file:
+        print(f"Archivo de versión: {proposal.version_file}")
+    if proposal.commit_shas:
+        print("Commits incluidos:")
+        for sha in proposal.commit_shas:
+            print(f"  - {sha[:12]}")
+    if proposal.files:
+        print("Archivos afectados:")
+        for path in proposal.files[:20]:
+            print(f"  - {path}")
+        if len(proposal.files) > 20:
+            print(f"  ... y {len(proposal.files) - 20} más")
+    if proposal.warnings:
+        print("Advertencias:")
+        for warning in proposal.warnings:
+            print(f"  - {warning}")
+    if verbose:
+        print("Snapshot:")
+        print(json.dumps(proposal.snapshot, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

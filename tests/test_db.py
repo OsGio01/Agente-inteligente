@@ -43,6 +43,7 @@ def test_initialize_creates_schema(database: Database) -> None:
         "duplicate_pairs",
         "change_groups",
         "change_group_members",
+        "proposal_commits",
     } <= tables
 
 
@@ -136,6 +137,7 @@ def test_migrates_from_v1(tmp_path: Path) -> None:
         "duplicate_pairs",
         "change_groups",
         "change_group_members",
+        "proposal_commits",
     } <= _tables(database)
 
 
@@ -169,6 +171,44 @@ def test_migrates_v2_preserving_data(tmp_path: Path) -> None:
     assert row["is_definitive"] == 1
     assert row["warnings"] == "[]"
     assert "patch_id" in columns
+
+
+def test_migrates_v3_preserving_data(tmp_path: Path) -> None:
+    path = tmp_path / "v3.db"
+    connection = sqlite3.connect(path)
+    connection.execute("CREATE TABLE schema_version (version INTEGER NOT NULL)")
+    connection.executescript(MIGRATIONS[1])
+    connection.executescript(MIGRATIONS[2])
+    connection.executescript(MIGRATIONS[3])
+    connection.executescript(
+        "INSERT INTO schema_version (version) VALUES (1);"
+        "INSERT INTO schema_version (version) VALUES (2);"
+        "INSERT INTO schema_version (version) VALUES (3);"
+        "INSERT INTO commits (sha, branch, author, committed_at, message) "
+        "VALUES ('abc', 'main', 'Oscar', '2026-01-01', 'feat: algo');"
+        "INSERT INTO analyses (commit_id, classification, confidence, justification) "
+        "VALUES (1, 'MINOR', 'ALTA', 'justificación previa');"
+        "INSERT INTO proposals ("
+        "previous_version, proposed_version, bump, confidence, justification"
+        ") "
+        "VALUES ('0.0.0', '0.1.0', 'MINOR', 'ALTA', 'base');"
+    )
+    connection.commit()
+    connection.close()
+
+    database = Database(path)
+    assert database.initialize() == SCHEMA_VERSION
+
+    with closing(database.connect()) as connection:
+        columns = {c["name"] for c in connection.execute("PRAGMA table_info(proposals)")}
+        op_columns = {c["name"] for c in connection.execute("PRAGMA table_info(operations)")}
+        row = connection.execute("SELECT kind, snapshot_json FROM proposals").fetchone()
+
+    assert "kind" in columns
+    assert "snapshot_json" in columns
+    assert "proposal_id" in op_columns
+    assert row["kind"] == "release"
+    assert row["snapshot_json"] == "{}"
 
 
 def test_analysis_is_unique_per_commit(database: Database) -> None:

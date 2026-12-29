@@ -46,7 +46,7 @@ se comunica con los demás mediante datos almacenados en SQLite.
 | `storage.py` | Consultas y transacciones sobre la base de datos (commits, eventos, marcadores, integraciones, análisis, duplicados y grupos). |
 | `scanner.py` | Orquesta ingesta, reconciliación, procesamiento con progreso y actualización de marcadores. |
 | `hooks.py` | Plantilla e instalación del hook `post-commit` (con respaldo del hook anterior). |
-| `cli.py` | Comandos `scan`, `analyze` e `install-hook` con barra de progreso en terminal. |
+| `cli.py` | Comandos `scan`, `analyze`, `propose`, `decide`, `apply`, `baseline` e `install-hook`. |
 | `analyzer/models.py` | Modelos inmutables del análisis: niveles SemVer, confianza, evidencias, señales y resultado. |
 | `analyzer/diff_analysis.py` | Categorización de archivos afectados y cálculo del impacto a nivel de archivo. |
 | `analyzer/python_api.py` | Extracción y comparación de la API pública Python mediante `ast`. |
@@ -270,6 +270,44 @@ La sección `[analysis]` de `config/config.toml` incorpora `max_file_bytes`
 `max_patch_bytes` (1 000 000 por defecto) para limitar el diff enviado a
 `patch-id`. Ambas claves se validan al cargar la configuración.
 
+## Sprint 4: administraci?n y aplicaci?n de versiones
+
+### Acumulaci?n y propuestas
+
+`VersioningService` calcula cambios pendientes como commits analizados e
+integrados en `main` que no son alcanzables desde la ?ltima etiqueta oficial.
+La versi?n base se toma de la ?ltima etiqueta SemVer, luego de
+`applied_versions` y, si no hay historial oficial, del archivo de versi?n o de
+`versioning.initial_version`.
+
+`propose` crea una propuesta bajo demanda con snapshot (`main_sha`, versi?n
+actual/propuesta, archivo de versi?n y hash, commits incluidos). El bump global
+es el mayor impacto pendiente y la confianza es la m?s baja.
+
+### Decisi?n y aplicaci?n controlada
+
+Las decisiones son expl?citas (`approve`/`reject`/`postpone`). Antes de aprobar
+o aplicar se revalida el snapshot; si cambia la base de c?lculo, la propuesta se
+invalida.
+
+`VersionApplier` aplica solo propuestas autorizadas y vigentes: valida estado,
+actualiza el archivo de versi?n (solo releases con incremento), prepara `git add`
+del archivo, crea commit dedicado `chore(release): vX.Y.Z`, crea la etiqueta,
+verifica y registra auditor?a. No ejecuta `git push`. Las mutaciones Git est?n
+limitadas a `add`, `commit` y `tag` por una ruta separada de solo lectura.
+
+### L?nea base
+
+`baseline` propone registrar la versi?n detectada como l?nea base. Su aplicaci?n
+no reescribe historial; registra la versi?n oficial y crea la etiqueta sobre el
+commit actual cuando corresponde.
+
+### Persistencia v4
+
+La migraci?n v4 ampl?a `proposals` (snapshot, decisi?n, archivos, advertencias),
+agrega `proposal_commits`, vincula `operations.proposal_id` y a?ade
+`applied_versions.kind`.
+
 ## Flujo previsto del MVP
 
 1. El hook `post-commit` (o la reconciliación) registra un commit en SQLite.
@@ -298,6 +336,9 @@ La sección `[analysis]` de `config/config.toml` incorpora `max_file_bytes`
 - `tests/test_classifier.py`: combinación de evidencias, contradicciones y niveles de confianza.
 - `tests/test_duplicates.py`: agrupación de commits por `patch-id`.
 - `tests/test_analyzer_service.py`: análisis incremental real con repositorios Git, duplicados, grupos, errores y progreso.
+- `tests/test_semver.py`: parseo y bump de versiones sem?nticas.
+- `tests/test_version_source.py`: detecci?n y actualizaci?n de archivos de versi?n.
+- `tests/test_versioning_service.py`: propuestas, decisiones, invalidaci?n, aplicaci?n y l?nea base.
 - `tests/test_cli.py`: comandos `scan`, `analyze` e `install-hook` de extremo a extremo.
 - `tests/test_ui.py`: construcción de la ventana con las secciones esperadas.
 

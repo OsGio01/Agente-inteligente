@@ -35,6 +35,8 @@ READ_ONLY_COMMANDS = frozenset(
     }
 )
 
+MUTATION_COMMANDS = frozenset({"add", "commit", "tag"})
+
 
 class GitError(Exception):
     """Error base de la integración con Git."""
@@ -85,26 +87,39 @@ def run_git(
     check: bool = True,
     input_text: str | None = None,
 ) -> GitResult:
-    """Ejecuta un comando Git de solo lectura.
+    """Ejecuta un comando Git de solo lectura."""
+    return _run_git(
+        args, cwd, timeout=timeout, check=check, input_text=input_text, allowed=READ_ONLY_COMMANDS
+    )
 
-    Args:
-        args: Subcomando y argumentos, sin el ejecutable ``git``.
-        cwd: Directorio de trabajo.
-        timeout: Segundos máximos de espera.
-        check: Si es ``True``, lanza :class:`GitCommandError` cuando el comando
-            termina con error.
-        input_text: Texto que se envía a la entrada estándar (por ejemplo, el
-            parche para ``git patch-id``).
 
-    Raises:
-        GitCommandError: Si el subcomando no está permitido, se agota el
-            tiempo o (con ``check=True``) Git devuelve un código de error.
-        GitNotFoundError: Si el ejecutable ``git`` no existe.
+def run_git_mutation(
+    args: Sequence[str],
+    cwd: Path | str,
+    *,
+    timeout: float = DEFAULT_TIMEOUT,
+    check: bool = True,
+) -> GitResult:
+    """Ejecuta un comando Git mutante permitido por el flujo de versionado.
+
+    Solo se usa tras autorizaci?n expl?cita y validada. Nunca permite ``push``.
     """
+    return _run_git(args, cwd, timeout=timeout, check=check, allowed=MUTATION_COMMANDS)
+
+
+def _run_git(
+    args: Sequence[str],
+    cwd: Path | str,
+    *,
+    timeout: float,
+    check: bool,
+    input_text: str | None = None,
+    allowed: frozenset[str],
+) -> GitResult:
     command = ("git", *args)
     if not args:
         raise GitCommandError(command, None, "Se requiere un subcomando Git")
-    if args[0] not in READ_ONLY_COMMANDS:
+    if args[0] not in allowed:
         raise GitCommandError(command, None, f"Comando Git no permitido: {args[0]}")
 
     try:
@@ -120,7 +135,7 @@ def run_git(
             input=input_text,
         )
     except FileNotFoundError as exc:
-        raise GitNotFoundError("Git no está instalado o no está en el PATH") from exc
+        raise GitNotFoundError("Git no est? instalado o no est? en el PATH") from exc
     except subprocess.TimeoutExpired as exc:
         raise GitCommandError(command, None, f"Tiempo de espera agotado ({timeout:g} s)") from exc
 
