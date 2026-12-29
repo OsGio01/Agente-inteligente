@@ -10,7 +10,7 @@ function Write-Step($message) {
     Write-Host "[agente-versionado] $message" -ForegroundColor Cyan
 }
 
-Write-Step "Instalando/actualizando Agente de versionado (Opción A, uso por --repo)"
+Write-Step "Instalando/actualizando Agente de versionado"
 
 if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
     throw "Python no está disponible en PATH."
