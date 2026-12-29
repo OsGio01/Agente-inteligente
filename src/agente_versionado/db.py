@@ -12,6 +12,8 @@ from contextlib import closing
 from pathlib import Path
 
 SCHEMA_VERSION = 4
+LEGACY_DEFAULT_DB_PATH = Path("data/agente.db")
+REPO_DB_SENTINEL = ":repo:"
 
 
 class DatabaseError(Exception):
@@ -207,6 +209,35 @@ MIGRATIONS: dict[int, str] = {
     3: _MIGRATION_3,
     4: _MIGRATION_4,
 }
+
+
+def resolve_database_path(configured: Path | str, *, git_dir: Path | None = None) -> Path:
+    """Resuelve la ruta de la BD.
+
+    - ``:repo:`` (o valor por defecto): usa ``<git_dir>/agente/agente.db``.
+    - ``data/agente.db`` (legado): si hay repo, usa la BD del repo; si no, conserva legado.
+    - cualquier otra ruta: se respeta (relativa al CWD o absoluta).
+    """
+    path = Path(configured)
+    raw = path.as_posix()
+    if raw in {REPO_DB_SENTINEL, LEGACY_DEFAULT_DB_PATH.as_posix()}:
+        if git_dir is None:
+            return LEGACY_DEFAULT_DB_PATH
+        return git_dir / "agente" / "agente.db"
+    return path
+
+
+def migrate_legacy_database(target: Path, *, cwd: Path | None = None) -> Path | None:
+    """Copia la BD legada ``data/agente.db`` al destino nuevo si aplica."""
+    base = cwd or Path.cwd()
+    legacy = base / LEGACY_DEFAULT_DB_PATH
+    if target == legacy or not legacy.exists() or target.exists():
+        return None
+    target.parent.mkdir(parents=True, exist_ok=True)
+    import shutil
+
+    shutil.copy2(legacy, target)
+    return legacy
 
 
 class Database:

@@ -9,8 +9,10 @@ repo_path = "."
 main_branch = "main"
 
 [database]
-# Base de datos local SQLite (se crea automáticamente si no existe).
-path = "data/agente.db"
+# Base de datos local SQLite.
+# Usa ":repo:" (recomendado) para guardar una BD por repositorio en
+# <repo>/.git/agente/agente.db. También puedes indicar una ruta explícita.
+path = ":repo:"
 
 [ui]
 language = "es"

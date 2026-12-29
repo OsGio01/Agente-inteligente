@@ -23,7 +23,12 @@ from typing import TextIO
 
 from agente_versionado.analyzer.service import AnalysisSummary, AnalyzerService
 from agente_versionado.config import ConfigError, load_config
-from agente_versionado.db import Database, DatabaseError
+from agente_versionado.db import (
+    Database,
+    DatabaseError,
+    migrate_legacy_database,
+    resolve_database_path,
+)
 from agente_versionado.events import EventSpool
 from agente_versionado.git_client import GitError
 from agente_versionado.git_repository import GitRepository
@@ -155,7 +160,11 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Hook instalado en {installation.path}")
             return 0
 
-        database = Database(config.database.path)
+        database_path = resolve_database_path(config.database.path, git_dir=repository.git_dir)
+        migrated_from = migrate_legacy_database(database_path)
+        if migrated_from is not None:
+            print(f"Base de datos migrada desde {migrated_from} a {database_path}")
+        database = Database(database_path)
         database.initialize()
         with AgentStore(database) as store:
             versioning = VersioningService(repository, store, config.versioning)

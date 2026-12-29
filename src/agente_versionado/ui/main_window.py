@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -36,9 +37,15 @@ QTableWidget { background: #ffffff; gridline-color: #e5e7eb; }
 class MainWindow(QMainWindow):
     """Ventana principal: presenta el estado del agente y sus secciones."""
 
-    def __init__(self, config: AppConfig, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        config: AppConfig,
+        database_path: Path | None = None,
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self._config = config
+        self._database_path = database_path or config.database.path
         self.setWindowTitle(config.app.name)
         self.resize(1100, 700)
         self.setStyleSheet(_STYLESHEET)
@@ -81,7 +88,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(tabs, 1)
 
         self.setCentralWidget(central)
-        self.statusBar().showMessage(f"Base de datos: {self._config.database.path}")
+        self.statusBar().showMessage(f"Base de datos: {self._database_path}")
 
     def _table_panel(self, table: QTableWidget) -> QWidget:
         container = QWidget(self)

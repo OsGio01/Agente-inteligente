@@ -25,6 +25,8 @@ Python 3.11+ · SQLite · TOML · PySide6
 ```
 config/config.toml           Configuración de ejemplo
 docs/arquitectura.md         Decisiones técnicas y diseño
+scripts/install.ps1          Instalador Windows (pipx)
+scripts/install.sh           Instalador Linux/macOS (pipx)
 src/agente_versionado/       Código fuente
     config.py                Carga de configuración TOML
     db.py                    Persistencia SQLite y migraciones
@@ -34,19 +36,61 @@ src/agente_versionado/       Código fuente
     storage.py               Consultas y transacciones SQLite
     scanner.py               Escaneo completo, incremental y reanudable
     hooks.py                 Instalación del hook post-commit
-    cli.py                   Comandos scan, analyze e install-hook
+    cli.py                   Comandos scan, analyze, propose, decide, apply, baseline e install-hook
     analyzer/                Análisis de diffs y API pública, clasificación, confianza,
                              duplicados y agrupación de cambios pendientes
-    versioning/              Acumulación, propuestas y aplicación (Sprint 4)
+    versioning/              Versionado SemVer, propuestas, autorización y aplicación controlada
     ui/                      Interfaz gráfica PySide6
 tests/                       Pruebas automatizadas
 ```
 
 ## Instalación
 
+### Opción A (recomendada): instalar una vez y usar contra cualquier repo
+
+Windows (PowerShell):
+
+```powershell
+.\scripts\install.ps1
+# o manual:
+python -m pip install --user pipx
+python -m pipx ensurepath
+pipx install "D:\Proyectos\Agente inteligente"
+```
+
+Linux/macOS (bash):
+
+```bash
+./scripts/install.sh
+# o manual:
+python3 -m pip install --user pipx
+python3 -m pipx ensurepath
+pipx install /ruta/Agente-inteligente
+```
+
+Después de cambios en el agente:
+
+```powershell
+# Windows
+python -m pipx install --force "D:\Proyectos\Agente inteligente"
+```
+
+```bash
+# Linux/macOS
+python3 -m pipx install --force /ruta/Agente-inteligente
+```
+
+### Desarrollo local (en este repo)
+
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+```
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[dev]"
 ```
 
 ## Uso
@@ -54,36 +98,56 @@ python -m venv .venv
 Interfaz gráfica:
 
 ```powershell
-.\.venv\Scripts\python.exe -m agente_versionado
+agente-versionado
 ```
 
 Línea de comandos (también disponible como `agente-versionado-cli`):
 
 ```powershell
 # Instala el hook post-commit en el repositorio
-.\.venv\Scripts\python.exe -m agente_versionado.cli install-hook --repo .
+agente-versionado-cli install-hook --repo /ruta/proyecto
 
-# Analiza cambios (primera vez: todo el historial; después: incremental)
-.\.venv\Scripts\python.exe -m agente_versionado.cli scan --repo . --branch main
+# Detecta cambios (primera vez: todo el historial; después: incremental)
+agente-versionado-cli scan --repo /ruta/proyecto --branch main
 
-# Clasifica los commits detectados y calcula duplicados y cambios pendientes
-.\.venv\Scripts\python.exe -m agente_versionado.cli analyze --repo . --branch main
+# Clasifica los commits detectados
+agente-versionado-cli analyze --repo /ruta/proyecto --branch main
 
-# Opciones útiles
-#   --full          recorre todo el historial otra vez (scan)
-#   --retry-errors  reintenta eventos que fallaron (scan)
-#   --no-progress   oculta la barra de progreso
+# Genera una propuesta de versión (solo bajo demanda)
+agente-versionado-cli propose --repo /ruta/proyecto --branch main
+
+# Revisa propuestas y registra una decisión explícita
+agente-versionado-cli proposals --repo /ruta/proyecto --branch main
+agente-versionado-cli show-proposal 1 --repo /ruta/proyecto --branch main
+agente-versionado-cli decide 1 approve --repo /ruta/proyecto --branch main
+
+# Aplica una propuesta autorizada y vigente (sin push remoto)
+agente-versionado-cli apply 1 --repo /ruta/proyecto --branch main
+
+# Crea una línea base para un proyecto existente
+agente-versionado-cli baseline --repo /ruta/proyecto --branch main
 ```
 
 `analyze` es incremental: omite los commits que ya tienen análisis y requiere
-haber ejecutado `scan` antes. Guarda clasificación, confianza, evidencias y
-justificación por commit, además de los pares duplicados y el grupo de cambios
-pendientes (commits integrados en `main` posteriores a la última etiqueta).
+haber ejecutado `scan` antes. `propose` solo considera cambios analizados e
+integrados en `main` que no pertenecen a la versión oficial. `apply` exige una
+autorización explícita previa, revalida el snapshot de la propuesta y ejecuta la
+secuencia controlada: actualización del archivo de versión, commit dedicado,
+etiqueta Git, verificación y auditoría. No ejecuta `git push`.
+
+Por defecto la base de datos se guarda **por repositorio** en
+`<repo>/.git/agente/agente.db` (`database.path = ":repo:"`), para que el estado
+de cada proyecto quede aislado. Si necesitas una ruta explícita, configúrala en
+`config/config.toml`.
 
 ## Pruebas
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest
+```
+
+```bash
+python -m pytest
 ```
 
 ## Estado
@@ -96,3 +160,7 @@ pendientes (commits integrados en `main` posteriores a la última etiqueta).
   mensaje, clasificación SemVer con confianza y evidencias, detección de
   duplicados por `patch-id`, agrupación de cambios pendientes y comando
   `analyze`.
+- Sprint 4: acumulación de cambios pendientes, propuestas SemVer bajo demanda,
+  autorización/rechazo/posposición explícita, aplicación controlada con
+  validación previa, checkpoints, auditoría, recuperación y línea base para
+  proyectos existentes.

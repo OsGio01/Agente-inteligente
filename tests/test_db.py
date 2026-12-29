@@ -228,6 +228,35 @@ def test_analysis_is_unique_per_commit(database: Database) -> None:
             )
 
 
+def test_resolve_database_path_defaults_to_repo_git_dir(tmp_path: Path) -> None:
+    from agente_versionado.db import resolve_database_path
+
+    git_dir = tmp_path / ".git"
+    assert resolve_database_path(":repo:", git_dir=git_dir) == git_dir / "agente" / "agente.db"
+    assert (
+        resolve_database_path("data/agente.db", git_dir=git_dir) == git_dir / "agente" / "agente.db"
+    )
+    assert resolve_database_path("custom.db", git_dir=git_dir) == Path("custom.db")
+
+
+def test_migrate_legacy_database_copies_once(tmp_path: Path) -> None:
+    from agente_versionado.db import migrate_legacy_database
+
+    legacy = tmp_path / "data" / "agente.db"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_bytes(b"legacy")
+    target = tmp_path / ".git" / "agente" / "agente.db"
+
+    migrated = migrate_legacy_database(target, cwd=tmp_path)
+    assert migrated == legacy
+    assert target.read_bytes() == b"legacy"
+
+    # no sobrescribe
+    target.write_bytes(b"nuevo")
+    assert migrate_legacy_database(target, cwd=tmp_path) is None
+    assert target.read_bytes() == b"nuevo"
+
+
 def test_rejects_newer_schema(tmp_path: Path) -> None:
     database = Database(tmp_path / "futuro.db")
     database.initialize()

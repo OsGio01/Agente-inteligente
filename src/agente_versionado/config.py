@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_CONFIG_PATH = Path("config/config.toml")
+REPO_DB_SENTINEL = ":repo:"
 
 
 class ConfigError(Exception):
@@ -32,7 +33,9 @@ class AppSection:
 class DatabaseSection:
     """Ubicación de la base de datos local."""
 
-    path: Path = Path("data/agente.db")
+    # Valor por defecto: BD por repositorio (<repo>/.git/agente/agente.db).
+    # Se mantiene compatibilidad con rutas explícitas configuradas por el usuario.
+    path: Path = Path(REPO_DB_SENTINEL)
 
 
 @dataclass(frozen=True)
