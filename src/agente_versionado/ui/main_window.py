@@ -20,7 +20,13 @@ from PySide6.QtWidgets import (
 )
 
 from agente_versionado.config import AppConfig
-from agente_versionado.db import Database, DatabaseError
+from agente_versionado.db import (
+    Database,
+    DatabaseError,
+    migrate_legacy_database,
+    resolve_database_path,
+)
+from agente_versionado.git_client import GitError, discover_repository, resolve_git_dir
 from agente_versionado.storage import AgentStore
 
 _STYLESHEET = """
@@ -45,7 +51,7 @@ class MainWindow(QMainWindow):
     ) -> None:
         super().__init__(parent)
         self._config = config
-        self._database_path = database_path or config.database.path
+        self._database_path = database_path or self._resolve_database_path(config)
         self.setWindowTitle(config.app.name)
         self.resize(1100, 700)
         self.setStyleSheet(_STYLESHEET)
@@ -101,17 +107,27 @@ class MainWindow(QMainWindow):
         layout.addWidget(table)
         return container
 
+    def _resolve_database_path(self, config: AppConfig) -> Path:
+        git_dir = None
+        try:
+            repo_path = discover_repository(config.app.repo_path)
+            git_dir = resolve_git_dir(repo_path)
+        except GitError:
+            git_dir = None
+        db_path = resolve_database_path(config.database.path, git_dir=git_dir)
+        if git_dir is not None and db_path == git_dir / "agente" / "agente.db":
+            migrate_legacy_database(db_path)
+        return db_path
+
     def refresh(self) -> None:
         try:
-            database = Database(self._config.database.path)
+            database = Database(self._database_path)
             database.initialize()
             with AgentStore(database) as store:
                 self._load_changes(store)
                 self._load_proposals(store)
                 self._load_operations(store)
-            self.statusBar().showMessage(
-                f"Base de datos: {self._config.database.path} · Actualizado"
-            )
+            self.statusBar().showMessage(f"Base de datos: {self._database_path} ? Actualizado")
         except (DatabaseError, OSError) as exc:
             self.statusBar().showMessage("No se pudo leer la base de datos")
             QMessageBox.warning(self, "Error al leer datos", str(exc))

@@ -31,7 +31,8 @@ def main(argv: list[str] | None = None) -> int:
         except GitError:
             git_dir = None
         db_path = resolve_database_path(config.database.path, git_dir=git_dir)
-        migrate_legacy_database(db_path)
+        if git_dir is not None and db_path == git_dir / "agente" / "agente.db":
+            migrate_legacy_database(db_path)
         database = Database(db_path)
         database.initialize()
     except (ConfigError, DatabaseError) as exc:
