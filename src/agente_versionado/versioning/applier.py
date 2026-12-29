@@ -44,9 +44,10 @@ class VersionApplier:
 
     def apply(self, proposal_id: int) -> ApplyResult:
         proposal = self._require_applicable(proposal_id)
-        self.versioning.validate_snapshot(proposal)
-        proposal = self.store.get_proposal(proposal_id)
-        assert proposal is not None
+        if not self._is_recoverable(proposal):
+            self.versioning.validate_snapshot(proposal)
+            proposal = self.store.get_proposal(proposal_id)
+            assert proposal is not None
 
         snapshot = proposal.snapshot
         version = SemVer.parse(str(snapshot["proposed_version"]), prefix="")
@@ -124,6 +125,49 @@ class VersionApplier:
             )
             raise
 
+    def _is_recoverable(self, proposal: ProposalRecord) -> bool:
+        """Permite continuar una aplicaci?n interrumpida de la misma propuesta."""
+        snapshot = proposal.snapshot
+        proposed = str(snapshot.get("proposed_version", ""))
+        tag_prefix = str(snapshot.get("tag_prefix", "v"))
+        tag = f"{tag_prefix}{proposed}" if proposed else ""
+        if not tag:
+            return False
+        message = f"chore(release): {tag}"
+
+        # Tag ya existe para esta versi?n.
+        tag_ref = self.repository._git(["rev-parse", "-q", "--verify", f"refs/tags/{tag}"], check=False)
+        if tag_ref.ok:
+            return True
+
+        # Commit de release ya creado.
+        head_msg = self.repository._git(["log", "-1", "--pretty=%s"], check=False)
+        if head_msg.ok and head_msg.stdout.strip() == message:
+            return True
+        found = self.repository._git(["log", "--format=%H", "-n", "20", "--grep", message], check=False)
+        if found.ok and found.stdout.strip():
+            return True
+
+        # Archivo de versi?n ya actualizado (interrupci?n antes de commit).
+        rel = snapshot.get("version_file")
+        if isinstance(rel, str) and rel:
+            path = self.repository.path / rel
+            if path.exists():
+                try:
+                    from agente_versionado.versioning.version_source import read_version_source
+
+                    source = read_version_source(path)
+                    if source.version.format(prefix="") == proposed:
+                        status = self.repository._git(["status", "--porcelain"], check=False)
+                        if status.ok:
+                            changed = [line[3:].strip() for line in status.stdout.splitlines() if line.strip()]
+                            allowed = {rel}
+                            if changed and all(c in allowed for c in changed):
+                                return True
+                except Exception:
+                    return False
+        return False
+
     def _require_applicable(self, proposal_id: int) -> ProposalRecord:
         proposal = self.store.get_proposal(proposal_id)
         if proposal is None:
@@ -134,7 +178,7 @@ class VersionApplier:
                 f"(estado actual: {proposal.status})."
             )
         if proposal.bump not in {level.value for level in BumpLevel}:
-            raise VersioningError("La propuesta tiene un bump inválido.")
+            raise VersioningError("La propuesta tiene un bump inv?lido.")
         if proposal.kind == "release" and proposal.bump == BumpLevel.SIN_DETERMINAR.value:
             raise VersioningError("No se puede aplicar una propuesta con bump SIN_DETERMINAR.")
         return proposal
