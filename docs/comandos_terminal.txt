@@ -1,6 +1,16 @@
 COMANDOS DEL AGENTE DE VERSIONADO (TERMINAL)
 ===========================================
 
+Uso (estilo Git)
+----------------
+1) Instala una vez: scripts\install.cmd
+2) Entra al proyecto: cd C:\ruta\mi-proyecto
+3) Ejecuta:
+   agente-versionado-cli scan
+   agente-versionado-cli review --all
+   agente-versionado-cli release --push ask
+
+
 Flujo recomendado
 -----------------
 1) scan      -> Detecta commits nuevos en el repositorio.

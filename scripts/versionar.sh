@@ -2,7 +2,8 @@
 set -euo pipefail
 
 ACTION="${1:-auto}"
-REPO="${REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+REPO="${REPO:-$PWD}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BRANCH="${BRANCH:-main}"
 
 if [[ -x "$REPO/.venv/bin/agente-versionado-cli" ]]; then

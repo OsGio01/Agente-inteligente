@@ -8,7 +8,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 if ([string]::IsNullOrWhiteSpace($Repo)) {
-    $Repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+    $Repo = (Get-Location).Path
 } else {
     $Repo = (Resolve-Path $Repo).Path
 }

@@ -1,8 +1,9 @@
 @echo off
 setlocal EnableExtensions
 
-set "REPO=%~dp0.."
-for %%I in ("%REPO%") do set "REPO=%%~fI"
+set "REPO=%CD%"
+set "SCRIPT_DIR=%~dp0.."
+for %%I in ("%SCRIPT_DIR%") do set "SCRIPT_DIR=%%~fI"
 set "BRANCH=main"
 set "PUSH=ask"
 
@@ -31,15 +32,20 @@ shift
 goto :parse_args
 
 :args_done
+where agente-versionado-cli >nul 2>nul
+if not errorlevel 1 (
+    set "CLI=agente-versionado-cli"
+)
 if exist "%REPO%\.venv\Scripts\agente-versionado-cli.exe" (
     set "CLI=%REPO%\.venv\Scripts\agente-versionado-cli.exe"
-) else (
-    where agente-versionado-cli >nul 2>nul
-    if errorlevel 1 (
-        echo [ERROR] No se encontro agente-versionado-cli.
-        exit /b 1
-    )
-    set "CLI=agente-versionado-cli"
+)
+if exist "%SCRIPT_DIR%\.venv\Scripts\agente-versionado-cli.exe" (
+    if "%CLI%"=="" set "CLI=%SCRIPT_DIR%\.venv\Scripts\agente-versionado-cli.exe"
+)
+if "%CLI%"=="" (
+    echo [ERROR] No se encontro agente-versionado-cli.
+    echo Instala el agente globalmente o usa un .venv con el paquete instalado.
+    exit /b 1
 )
 
 echo === PUBLICAR VERSION (flujo automatico) ===
