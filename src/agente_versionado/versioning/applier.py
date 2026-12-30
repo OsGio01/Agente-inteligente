@@ -29,6 +29,15 @@ class ApplyResult:
     status: str
 
 
+@dataclass(frozen=True)
+class PushResult:
+    remote: str
+    branch: str | None
+    tag: str | None
+    pushed_branch: bool
+    pushed_tag: bool
+
+
 class VersionApplier:
     """Ejecuta el flujo de aplicación con checkpoints y recuperación."""
 
@@ -136,7 +145,9 @@ class VersionApplier:
         message = f"chore(release): {tag}"
 
         # Tag ya existe para esta versi?n.
-        tag_ref = self.repository._git(["rev-parse", "-q", "--verify", f"refs/tags/{tag}"], check=False)
+        tag_ref = self.repository._git(
+            ["rev-parse", "-q", "--verify", f"refs/tags/{tag}"], check=False
+        )
         if tag_ref.ok:
             return True
 
@@ -144,7 +155,9 @@ class VersionApplier:
         head_msg = self.repository._git(["log", "-1", "--pretty=%s"], check=False)
         if head_msg.ok and head_msg.stdout.strip() == message:
             return True
-        found = self.repository._git(["log", "--format=%H", "-n", "20", "--grep", message], check=False)
+        found = self.repository._git(
+            ["log", "--format=%H", "-n", "20", "--grep", message], check=False
+        )
         if found.ok and found.stdout.strip():
             return True
 
@@ -160,7 +173,11 @@ class VersionApplier:
                     if source.version.format(prefix="") == proposed:
                         status = self.repository._git(["status", "--porcelain"], check=False)
                         if status.ok:
-                            changed = [line[3:].strip() for line in status.stdout.splitlines() if line.strip()]
+                            changed = [
+                                line[3:].strip()
+                                for line in status.stdout.splitlines()
+                                if line.strip()
+                            ]
                             allowed = {rel}
                             if changed and all(c in allowed for c in changed):
                                 return True
@@ -335,6 +352,52 @@ class VersionApplier:
             source = read_version_source(target_file)
             if source.version != version:
                 raise VersioningError("El archivo de versión no contiene la versión esperada.")
+
+    def push_release(
+        self,
+        *,
+        remote: str = "origin",
+        branch: str | None = None,
+        tag: str | None = None,
+        push_branch: bool = True,
+        push_tag: bool = True,
+    ) -> PushResult:
+        """Publica la versión en el remoto (solo tras confirmación explícita)."""
+        if not push_branch and not push_tag:
+            raise VersioningError("No hay nada para publicar: activa rama o etiqueta.")
+        target_branch = branch or self.repository.main_branch
+        pushed_branch = False
+        pushed_tag = False
+
+        if push_branch:
+            result = run_git_mutation(
+                ["push", remote, target_branch], cwd=self.repository.path, check=False
+            )
+            if not result.ok:
+                raise VersioningError(
+                    f"No se pudo hacer push de la rama '{target_branch}' a '{remote}': "
+                    f"{result.stderr or result.stdout}"
+                )
+            pushed_branch = True
+
+        if push_tag:
+            if not tag:
+                raise VersioningError("No se indicó la etiqueta de versión para publicar.")
+            result = run_git_mutation(["push", remote, tag], cwd=self.repository.path, check=False)
+            if not result.ok:
+                raise VersioningError(
+                    f"No se pudo hacer push de la etiqueta '{tag}' a '{remote}': "
+                    f"{result.stderr or result.stdout}"
+                )
+            pushed_tag = True
+
+        return PushResult(
+            remote=remote,
+            branch=target_branch if pushed_branch else None,
+            tag=tag if pushed_tag else None,
+            pushed_branch=pushed_branch,
+            pushed_tag=pushed_tag,
+        )
 
     def _finalize(
         self,

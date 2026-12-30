@@ -12,7 +12,7 @@ from agente_versionado.cli import main as cli_main
 from agente_versionado.config import VersioningSection
 from agente_versionado.db import Database
 from agente_versionado.events import EventSpool
-from agente_versionado.git_client import GitCommandError, run_git_mutation
+from agente_versionado.git_client import run_git_mutation
 from agente_versionado.git_repository import GitRepository
 from agente_versionado.scanner import Scanner
 from agente_versionado.storage import AgentStore
@@ -99,9 +99,13 @@ def test_cannot_apply_invalidated_proposal(
         service.decide(proposal.id, "approve")
 
 
-def test_push_is_not_allowed(repo: Path) -> None:
-    with pytest.raises(GitCommandError, match="no está permitido|Comando Git no permitido"):
-        run_git_mutation(["push", "origin", "main"], cwd=repo)
+def test_push_is_controlled_mutation(repo: Path) -> None:
+    # push está permitido solo como mutación controlada (confirmada por el usuario).
+    # Aquí no hay remoto, por lo que Git falla por remoto inexistente, no por política.
+    result = run_git_mutation(["push", "origin", "main"], cwd=repo, check=False)
+    assert not result.ok
+    assert "no está permitido" not in (result.stderr or "").lower()
+    assert "comando git no permitido" not in (result.stderr or "").lower()
 
 
 def test_cli_end_to_end_flow(

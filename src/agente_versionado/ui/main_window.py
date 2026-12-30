@@ -27,7 +27,10 @@ from agente_versionado.db import (
     resolve_database_path,
 )
 from agente_versionado.git_client import GitError, discover_repository, resolve_git_dir
+from agente_versionado.hooks import install_hook
 from agente_versionado.storage import AgentStore
+from agente_versionado.versioning.applier import VersionApplier
+from agente_versionado.versioning.service import VersioningService
 
 _STYLESHEET = """
 QMainWindow { background-color: #f5f6f8; }
@@ -79,7 +82,19 @@ class MainWindow(QMainWindow):
         actions = QHBoxLayout()
         refresh = QPushButton("Actualizar")
         refresh.clicked.connect(self.refresh)
+        review_btn = QPushButton("Revisar cambios")
+        review_btn.clicked.connect(self.show_review)
+        commands_btn = QPushButton("Comandos")
+        commands_btn.clicked.connect(self.show_commands)
+        hook_btn = QPushButton("Instalar hook")
+        hook_btn.clicked.connect(self.install_hook_action)
+        publish_btn = QPushButton("Publicar versión")
+        publish_btn.clicked.connect(self.publish_release)
         actions.addWidget(refresh)
+        actions.addWidget(review_btn)
+        actions.addWidget(commands_btn)
+        actions.addWidget(hook_btn)
+        actions.addWidget(publish_btn)
         actions.addStretch(1)
 
         tabs = QTabWidget(self)
@@ -235,3 +250,139 @@ class MainWindow(QMainWindow):
         label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(label)
         return container
+
+    def _repo_path(self) -> Path:
+        return Path(self._config.app.repo_path)
+
+    def show_commands(self) -> None:
+        try:
+            from importlib import resources
+
+            text = (
+                resources.files("agente_versionado")
+                .joinpath("data/comandos_terminal.txt")
+                .read_text(encoding="utf-8")
+            )
+        except Exception:
+            text = "No se pudo cargar la lista de comandos."
+        QMessageBox.information(self, "Comandos del agente", text)
+
+    def install_hook_action(self) -> None:
+        answer = QMessageBox.question(
+            self,
+            "Instalar hook",
+            "?Instalar el hook post-commit en el repositorio configurado?",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            from agente_versionado.git_repository import GitRepository
+
+            repo = GitRepository(self._repo_path(), main_branch=self._config.app.main_branch)
+            result = install_hook(repo)
+            QMessageBox.information(self, "Hook instalado", f"Hook instalado en:\n{result.path}")
+        except Exception as exc:
+            QMessageBox.warning(self, "Error al instalar hook", str(exc))
+
+    def show_review(self) -> None:
+        try:
+            database = Database(self._database_path)
+            database.initialize()
+            with AgentStore(database) as store:
+                from agente_versionado.git_repository import GitRepository
+
+                repo = GitRepository(self._repo_path(), main_branch=self._config.app.main_branch)
+                summary = store.review_summary(repo.main_branch)
+                commits = store.review_commits(pending_only=False)
+            lines = [
+                f"Repositorio: {self._repo_path()}",
+                f"Total commits: {summary['total_commits']}",
+                f"Analizados: {summary['analyzed']}",
+                f"Pendientes de versi?n: {summary['pending_version']}",
+                f"Publicados: {summary['published']}",
+                "",
+                "Cambios:",
+            ]
+            for item in commits[-50:]:
+                lines.append(
+                    f"- {str(item['sha'])[:12]} [{item.get('state')}] "
+                    f"{item.get('classification') or 'SIN_ANALISIS'}/"
+                    f"{item.get('confidence') or '-'} "
+                    f"{str(item.get('message', '')).splitlines()[0]}"
+                )
+            QMessageBox.information(self, "Revisi?n de cambios", "\n".join(lines))
+        except Exception as exc:
+            QMessageBox.warning(self, "Error al revisar", str(exc))
+
+    def publish_release(self) -> None:
+        try:
+            from agente_versionado.analyzer.service import AnalyzerService
+            from agente_versionado.events import EventSpool
+            from agente_versionado.git_repository import GitRepository
+            from agente_versionado.scanner import Scanner
+
+            repo = GitRepository(self._repo_path(), main_branch=self._config.app.main_branch)
+            database = Database(self._database_path)
+            database.initialize()
+            with AgentStore(database) as store:
+                Scanner(repo, store, EventSpool(repo.git_dir)).scan(full=False)
+                AnalyzerService(
+                    repo,
+                    store,
+                    max_file_bytes=self._config.analysis.max_file_bytes,
+                    max_patch_bytes=self._config.analysis.max_patch_bytes,
+                ).analyze()
+                service = VersioningService(repo, store, self._config.versioning)
+                proposal = service.create_release_proposal()
+
+                answer = QMessageBox.question(
+                    self,
+                    "Publicar versi?n",
+                    "Se detectaron y analizaron los cambios.\n\n"
+                    f"Propuesta #{proposal.id}\n"
+                    f"Versi?n: {proposal.previous_version} -> {proposal.proposed_version}\n"
+                    f"Bump: {proposal.bump}\n"
+                    f"Confianza: {proposal.confidence}\n\n"
+                    "?Autorizar y aplicar esta versi?n?",
+                )
+                if answer != QMessageBox.StandardButton.Yes:
+                    QMessageBox.information(
+                        self, "Publicaci?n cancelada", "La propuesta qued? pendiente."
+                    )
+                    self.refresh()
+                    return
+
+                service.decide(proposal.id, "approve")
+                applier = VersionApplier(repo, store, service)
+                result = applier.apply(proposal.id)
+
+                push_answer = QMessageBox.question(
+                    self,
+                    "Git push",
+                    f"Versi?n aplicada: {result.version} ({result.tag}).\n\n"
+                    "?Hacer git push de la nueva versi?n (rama y tag)?",
+                )
+                push_msg = "Push omitido (versi?n local)."
+                if push_answer == QMessageBox.StandardButton.Yes:
+                    push_result = applier.push_release(
+                        remote=self._config.release.remote,
+                        branch=repo.main_branch,
+                        tag=result.tag,
+                        push_branch=self._config.release.push_branch,
+                        push_tag=self._config.release.push_tag,
+                    )
+                    push_msg = (
+                        f"Push realizado a {push_result.remote}. "
+                        f"Rama: {push_result.branch or '-'} Tag: {push_result.tag or '-'}"
+                    )
+
+                self.refresh()
+                QMessageBox.information(
+                    self,
+                    "Publicaci?n completada",
+                    f"Versi?n: {result.version}\nTag: {result.tag}\n"
+                    f"Commit: {result.commit_sha[:12]}\n\n{push_msg}",
+                )
+        except Exception as exc:
+            self.refresh()
+            QMessageBox.warning(self, "Error en publicaci?n", str(exc))

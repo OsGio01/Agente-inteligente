@@ -66,6 +66,18 @@ class VersioningSection:
 
 
 @dataclass(frozen=True)
+class ReleaseSection:
+    """Automatización del flujo de publicación."""
+
+    auto_approve: bool = False
+    auto_apply: bool = False
+    auto_push: bool = False
+    remote: str = "origin"
+    push_branch: bool = True
+    push_tag: bool = True
+
+
+@dataclass(frozen=True)
 class AppConfig:
     """Configuración completa del agente."""
 
@@ -74,6 +86,7 @@ class AppConfig:
     ui: UiSection = field(default_factory=UiSection)
     analysis: AnalysisSection = field(default_factory=AnalysisSection)
     versioning: VersioningSection = field(default_factory=VersioningSection)
+    release: ReleaseSection = field(default_factory=ReleaseSection)
 
 
 _SECTIONS: dict[str, type] = {
@@ -82,6 +95,7 @@ _SECTIONS: dict[str, type] = {
     "ui": UiSection,
     "analysis": AnalysisSection,
     "versioning": VersioningSection,
+    "release": ReleaseSection,
 }
 
 

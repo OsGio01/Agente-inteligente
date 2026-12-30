@@ -1,0 +1,82 @@
+COMANDOS DEL AGENTE DE VERSIONADO (TERMINAL)
+===========================================
+
+Flujo recomendado
+-----------------
+1) scan      -> Detecta commits nuevos en el repositorio.
+2) analyze   -> Clasifica cambios (SemVer) con confianza y evidencias.
+3) review    -> Revisa cambios pendientes (usa --all para ver todo el historial).
+4) propose   -> Genera propuesta de versión.
+5) decide    -> Autoriza/rechaza/pospone la propuesta.
+6) apply     -> Aplica la propuesta autorizada (commit + tag de versión).
+7) (opcional) push -> Publica rama y tag en remoto (solo si confirmas).
+
+Comandos CLI
+------------
+agente-versionado-cli scan --repo <ruta> --branch main
+  Detecta cambios/commits del repositorio y actualiza el estado local.
+
+agente-versionado-cli analyze --repo <ruta> --branch main
+  Analiza commits detectados y asigna bump/confianza.
+
+agente-versionado-cli review --repo <ruta> --branch main
+  Muestra resumen de cambios pendientes/no publicados.
+
+agente-versionado-cli review --all --files --repo <ruta> --branch main
+  Muestra TODOS los cambios registrados en el repositorio.
+
+agente-versionado-cli propose --repo <ruta> --branch main
+  Genera una propuesta de versión para cambios pendientes.
+
+agente-versionado-cli proposals --repo <ruta> --branch main
+  Lista propuestas.
+
+agente-versionado-cli show-proposal <ID> --repo <ruta> --branch main
+  Muestra detalle de una propuesta.
+
+agente-versionado-cli decide <ID> approve --repo <ruta> --branch main
+  AUTORIZA la propuesta (acción explícita).
+
+agente-versionado-cli decide <ID> reject --repo <ruta> --branch main
+  Rechaza la propuesta.
+
+agente-versionado-cli decide <ID> postpone --repo <ruta> --branch main
+  Pos pone la propuesta.
+
+agente-versionado-cli apply <ID> --repo <ruta> --branch main
+  Aplica una propuesta AUTORIZADA. Crea commit de release y tag. No hace push.
+
+agente-versionado-cli release --repo <ruta> --branch main
+  Flujo automático: scan + analyze + review + propose + approve + apply.
+  Pregunta si deseas hacer git push de la nueva versión (Sí/No).
+
+agente-versionado-cli baseline --repo <ruta> --branch main
+  Crea línea base para un proyecto existente.
+
+agente-versionado-cli install-hook --repo <ruta>
+  Instala hook post-commit.
+
+agente-versionado-cli comandos
+  Muestra esta lista de comandos.
+
+Automatización (scripts)
+------------------------
+scripts\versionar.cmd auto --repo <ruta>
+  scan + analyze + propose + proposals
+
+scripts\versionar.cmd review-all --repo <ruta>
+  Revisa TODOS los cambios registrados
+
+scripts\versionar.cmd release --repo <ruta>
+  Flujo interactivo: revisa, decide, aplica y pregunta si hace push
+
+scripts\publicar.cmd --repo <ruta>
+  Flujo automático de publicación (pide confirmación de push Sí/No)
+
+Autorizaciones y seguridad
+--------------------------
+- "decide <ID> approve" es la autorización explícita de una propuesta.
+- "apply" solo aplica propuestas autorizadas y vigentes.
+- "release" automatiza approve+apply, pero muestra revisión y pide confirmación.
+- El push SOLO se ejecuta si respondes Sí a la confirmación de push.
+- El agente no ejecuta git push por defecto.

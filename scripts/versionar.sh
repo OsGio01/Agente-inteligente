@@ -37,24 +37,12 @@ case "$ACTION" in
     echo; echo "=== ANALYZE ==="; run analyze --repo "$REPO" --branch "$BRANCH"
     echo; echo "=== PROPOSE ==="; run propose --repo "$REPO" --branch "$BRANCH"
     echo; echo "=== REVIEW (todos los cambios) ==="; run review --all --files --repo "$REPO" --branch "$BRANCH" ;;
-  release)
-    echo "=== SCAN ==="; run scan --repo "$REPO" --branch "$BRANCH"
-    echo; echo "=== ANALYZE ==="; run analyze --repo "$REPO" --branch "$BRANCH"
-    echo; echo "=== PROPOSE ==="; run propose --repo "$REPO" --branch "$BRANCH"
-    echo; echo "=== REVIEW (todos los cambios) ==="; run review --all --repo "$REPO" --branch "$BRANCH"
-    echo; echo "=== PROPOSALS ==="; run proposals --repo "$REPO" --branch "$BRANCH"
-    echo; read -r -p "ID de propuesta (Enter para salir): " ID
-    [[ -z "$ID" ]] && exit 0
-    echo; echo "=== SHOW PROPOSAL ==="; run show-proposal "$ID" --repo "$REPO" --branch "$BRANCH"
-    echo; read -r -p "Decision [approve/reject/postpone/cancelar]: " DECISION
-    [[ -z "$DECISION" || "$DECISION" == "cancelar" ]] && exit 0
-    run decide "$ID" "$DECISION" --repo "$REPO" --branch "$BRANCH"
-    [[ "$DECISION" != "approve" ]] && exit 0
-    echo; read -r -p "Escribe APLICAR para confirmar: " CONFIRM
-    [[ "$CONFIRM" != "APLICAR" ]] && { echo "Aplicacion cancelada."; exit 0; }
-    echo; echo "=== APPLY ==="; run apply "$ID" --repo "$REPO" --branch "$BRANCH"
-    echo; echo "Version aplicada correctamente." ;;
+  comandos)
+    run comandos ;;
+  release|publish)
+    echo "=== RELEASE (automatico) ==="
+    run release --repo "$REPO" --branch "$BRANCH" --push ask ;;
   *)
-    echo "Uso: $0 {auto|review|review-all|full|release|scan|analyze|propose}" >&2
+    echo "Uso: $0 {auto|review|review-all|full|release|publish|comandos|scan|analyze|propose}" >&2
     exit 2 ;;
 esac

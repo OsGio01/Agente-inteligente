@@ -27,7 +27,7 @@ agente-versionado-cli = "agente_versionado.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-agente_versionado = ["py.typed"]
+agente_versionado = ["py.typed", "data/*.txt"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

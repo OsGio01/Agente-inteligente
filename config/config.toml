@@ -35,3 +35,13 @@ tag_prefix = "v"
 version_file = ""
 # Versión inicial cuando no hay versiones oficiales previas.
 initial_version = "0.0.0"
+
+
+[release]
+# Automatizaci?n de publicaci?n
+auto_approve = false
+auto_apply = false
+auto_push = false
+remote = "origin"
+push_branch = true
+push_tag = true

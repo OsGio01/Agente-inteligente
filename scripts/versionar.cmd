@@ -45,6 +45,8 @@ if /I "%ACTION%"=="review" goto :review
 if /I "%ACTION%"=="review-all" goto :review_all
 if /I "%ACTION%"=="full" goto :full
 if /I "%ACTION%"=="release" goto :release
+if /I "%ACTION%"=="publish" goto :release
+if /I "%ACTION%"=="comandos" goto :comandos
 if /I "%ACTION%"=="scan" goto :scan
 if /I "%ACTION%"=="analyze" goto :analyze
 if /I "%ACTION%"=="propose" goto :propose
@@ -61,7 +63,8 @@ echo   auto        scan + analyze + propose + proposals (por defecto)
 echo   review      muestra resumen de cambios pendientes
 echo   review-all  muestra todos los cambios registrados en el repositorio
 echo   full        scan completo + analyze + propose + review-all
-echo   release     flujo interactivo: review + decidir + aplicar
+echo   release     flujo automatico: review + approve + apply + pregunta push (si/no)
+echo   comandos    muestra la lista de comandos y para que sirven
 echo   scan        solo scan
 echo   analyze     solo analyze
 echo   propose     solo propose
@@ -133,59 +136,15 @@ echo === REVIEW (todos los cambios) ===
 if errorlevel 1 goto :error
 goto :end
 
+:comandos
+"%CLI%" comandos
+if errorlevel 1 goto :error
+goto :end
+
 :release
-echo === SCAN ===
-"%CLI%" scan --repo "%REPO%" --branch %BRANCH%
+echo === RELEASE (automatico) ===
+"%CLI%" release --repo "%REPO%" --branch %BRANCH% --push ask
 if errorlevel 1 goto :error
-echo.
-echo === ANALYZE ===
-"%CLI%" analyze --repo "%REPO%" --branch %BRANCH%
-if errorlevel 1 goto :error
-echo.
-echo === PROPOSE ===
-"%CLI%" propose --repo "%REPO%" --branch %BRANCH%
-if errorlevel 1 goto :error
-echo.
-echo === REVIEW (todos los cambios) ===
-"%CLI%" review --all --repo "%REPO%" --branch %BRANCH%
-if errorlevel 1 goto :error
-echo.
-echo === PROPOSALS ===
-"%CLI%" proposals --repo "%REPO%" --branch %BRANCH%
-if errorlevel 1 goto :error
-echo.
-set /p ID=ID de propuesta (Enter para salir): 
-if "%ID%"=="" goto :end
-
-echo.
-echo === SHOW PROPOSAL ===
-"%CLI%" show-proposal %ID% --repo "%REPO%" --branch %BRANCH%
-if errorlevel 1 goto :error
-
-echo.
-set /p DECISION=Decision [approve/reject/postpone/cancelar]: 
-if /I "%DECISION%"=="cancelar" goto :end
-if "%DECISION%"=="" goto :end
-
-"%CLI%" decide %ID% %DECISION% --repo "%REPO%" --branch %BRANCH%
-if errorlevel 1 goto :error
-
-if /I not "%DECISION%"=="approve" goto :end
-
-echo.
-echo ADVERTENCIA: apply actualizara version, creara commit y etiqueta. No hace push.
-set /p CONFIRM=Escribe APLICAR para confirmar: 
-if /I not "%CONFIRM%"=="APLICAR" (
-    echo Aplicacion cancelada.
-    goto :end
-)
-
-echo.
-echo === APPLY ===
-"%CLI%" apply %ID% --repo "%REPO%" --branch %BRANCH%
-if errorlevel 1 goto :error
-echo.
-echo Version aplicada correctamente.
 goto :end
 
 :error

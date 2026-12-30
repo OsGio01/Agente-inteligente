@@ -1,5 +1,5 @@
 param(
-    [ValidateSet("auto", "review", "review-all", "full", "release", "scan", "analyze", "propose")]
+    [ValidateSet("auto", "review", "review-all", "full", "release", "publish", "comandos", "scan", "analyze", "propose")]
     [string]$Action = "auto",
     [string]$Repo = "",
     [string]$Branch = "main"
@@ -71,39 +71,15 @@ switch ($Action) {
         Write-Host "`n=== REVIEW (todos los cambios) ===" -ForegroundColor Cyan
         Invoke-Cli @("review", "--all", "--files", "--repo", $Repo, "--branch", $Branch)
     }
+    "comandos" {
+        Invoke-Cli @("comandos")
+    }
     "release" {
-        Write-Host "=== SCAN ===" -ForegroundColor Cyan
-        Invoke-Cli @("scan", "--repo", $Repo, "--branch", $Branch)
-        Write-Host "`n=== ANALYZE ===" -ForegroundColor Cyan
-        Invoke-Cli @("analyze", "--repo", $Repo, "--branch", $Branch)
-        Write-Host "`n=== PROPOSE ===" -ForegroundColor Cyan
-        Invoke-Cli @("propose", "--repo", $Repo, "--branch", $Branch)
-        Write-Host "`n=== REVIEW (todos los cambios) ===" -ForegroundColor Cyan
-        Invoke-Cli @("review", "--all", "--repo", $Repo, "--branch", $Branch)
-        Write-Host "`n=== PROPOSALS ===" -ForegroundColor Cyan
-        Invoke-Cli @("proposals", "--repo", $Repo, "--branch", $Branch)
-
-        $id = Read-Host "`nID de propuesta (Enter para salir)"
-        if ([string]::IsNullOrWhiteSpace($id)) { return }
-
-        Write-Host "`n=== SHOW PROPOSAL ===" -ForegroundColor Cyan
-        Invoke-Cli @("show-proposal", $id, "--repo", $Repo, "--branch", $Branch)
-
-        $decision = Read-Host "`nDecision [approve/reject/postpone/cancelar]"
-        if ([string]::IsNullOrWhiteSpace($decision) -or $decision -eq "cancelar") { return }
-
-        Invoke-Cli @("decide", $id, $decision, "--repo", $Repo, "--branch", $Branch)
-        if ($decision -ne "approve") { return }
-
-        Write-Host "`nADVERTENCIA: apply actualizara version, creara commit y etiqueta. No hace push." -ForegroundColor Yellow
-        $confirm = Read-Host "Escribe APLICAR para confirmar"
-        if ($confirm -ne "APLICAR") {
-            Write-Host "Aplicacion cancelada."
-            return
-        }
-
-        Write-Host "`n=== APPLY ===" -ForegroundColor Cyan
-        Invoke-Cli @("apply", $id, "--repo", $Repo, "--branch", $Branch)
-        Write-Host "`nVersion aplicada correctamente." -ForegroundColor Green
+        Write-Host "=== RELEASE (automatico) ===" -ForegroundColor Cyan
+        Invoke-Cli @("release", "--repo", $Repo, "--branch", $Branch, "--push", "ask")
+    }
+    "publish" {
+        Write-Host "=== RELEASE (automatico) ===" -ForegroundColor Cyan
+        Invoke-Cli @("release", "--repo", $Repo, "--branch", $Branch, "--push", "ask")
     }
 }

@@ -1,10 +1,8 @@
-"""Ejecución segura de comandos Git de solo lectura.
+"""Ejecución segura de comandos Git.
 
-Toda llamada a Git pasa por :func:`run_git`, que valida que el subcomando
-pertenezca a la lista blanca de operaciones de consulta. Así el agente no puede
-modificar el repositorio por accidente: las operaciones de escritura (aplicar
-versiones, crear commits o etiquetas) se implementarán aparte, con autorización
-explícita del desarrollador.
+Las consultas pasan por :func:`run_git` (lista blanca de solo lectura).
+Las mutaciones de versionado pasan por :func:`run_git_mutation` y solo deben
+usarse tras una acción explícita del usuario (apply/push confirmados).
 """
 
 from __future__ import annotations
@@ -35,7 +33,7 @@ READ_ONLY_COMMANDS = frozenset(
     }
 )
 
-MUTATION_COMMANDS = frozenset({"add", "commit", "tag"})
+MUTATION_COMMANDS = frozenset({"add", "commit", "tag", "push"})
 
 
 class GitError(Exception):
@@ -102,7 +100,8 @@ def run_git_mutation(
 ) -> GitResult:
     """Ejecuta un comando Git mutante permitido por el flujo de versionado.
 
-    Solo se usa tras autorizaci?n expl?cita y validada. Nunca permite ``push``.
+    Solo se usa tras acción explícita y validada por el usuario.
+    ``push`` está permitido únicamente cuando el usuario lo confirma.
     """
     return _run_git(args, cwd, timeout=timeout, check=check, allowed=MUTATION_COMMANDS)
 

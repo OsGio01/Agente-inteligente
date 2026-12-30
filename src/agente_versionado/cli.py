@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from importlib import resources
 from pathlib import Path
 from typing import TextIO
 
@@ -129,6 +130,43 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_repository_arguments(baseline)
 
+    release = subparsers.add_parser(
+        "release",
+        help="Automatiza review/propuesta/autorización/aplicación y pregunta si hacer push",
+    )
+    _add_repository_arguments(release)
+    release.add_argument(
+        "--yes",
+        action="store_true",
+        help="Confirma automáticamente approve+apply (el push se pregunta salvo --push)",
+    )
+    release.add_argument(
+        "--push",
+        choices=["yes", "no", "ask"],
+        default="ask",
+        help="Publicar en remoto tras aplicar: yes, no o ask (por defecto: ask)",
+    )
+    release.add_argument(
+        "--remote", default=None, help="Remoto Git para push (por defecto: origin)"
+    )
+    release.add_argument(
+        "--no-push-tag",
+        action="store_true",
+        help="No publicar la etiqueta de versión",
+    )
+    release.add_argument(
+        "--no-push-branch",
+        action="store_true",
+        help="No publicar la rama",
+    )
+
+    comandos = subparsers.add_parser("comandos", help="Muestra la lista de comandos disponibles")
+    comandos.add_argument(
+        "--print-path",
+        action="store_true",
+        help="Muestra la ruta del archivo de comandos",
+    )
+
     hook = subparsers.add_parser(
         "install-hook", help="Instala el hook post-commit en el repositorio"
     )
@@ -146,9 +184,34 @@ def _add_repository_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _load_commands_text() -> str:
+    try:
+        return (
+            resources.files("agente_versionado")
+            .joinpath("data/comandos_terminal.txt")
+            .read_text(encoding="utf-8")
+        )
+    except Exception:
+        fallback = Path(__file__).resolve().parents[2] / "docs" / "comandos_terminal.txt"
+        if fallback.exists():
+            return fallback.read_text(encoding="utf-8")
+        return "No se encontró la lista de comandos."
+
+
 def main(argv: list[str] | None = None) -> int:
     """Ejecuta la CLI y devuelve el código de salida."""
     args = build_parser().parse_args(argv)
+
+    if args.command == "comandos":
+        text = _load_commands_text()
+        if getattr(args, "print_path", False):
+            try:
+                path = resources.files("agente_versionado").joinpath("data/comandos_terminal.txt")
+                print(path)
+            except Exception:
+                pass
+        print(text)
+        return 0
 
     try:
         config = load_config(args.config)
@@ -256,6 +319,16 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 0
 
+            if args.command == "release":
+                return _run_release(
+                    args=args,
+                    config=config,
+                    repository=repository,
+                    store=store,
+                    versioning=versioning,
+                    progress_bar=progress_bar,
+                )
+
             if args.command == "propose":
                 proposal = versioning.create_release_proposal()
                 _print_proposal(proposal)
@@ -313,6 +386,155 @@ def main(argv: list[str] | None = None) -> int:
     except (GitError, ScanError, DatabaseError, VersioningError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
+
+
+def _confirm(prompt: str, *, default_no: bool = True) -> bool:
+    suffix = " [s/N]: " if default_no else " [S/n]: "
+    try:
+        answer = input(prompt + suffix)
+    except EOFError:
+        return False
+    answer = answer.strip().lower()
+    if not answer:
+        return not default_no
+    return answer in {"s", "si", "sí", "y", "yes"}
+
+
+def _run_release(
+    *,
+    args: argparse.Namespace,
+    config,
+    repository: GitRepository,
+    store: AgentStore,
+    versioning: VersioningService,
+    progress_bar: ProgressBar | None,
+) -> int:
+    # 1) Scan
+    print("=== SCAN ===")
+    spool = EventSpool(repository.git_dir)
+    scanner = Scanner(
+        repository,
+        store,
+        spool,
+        progress=(
+            (
+                lambda progress: progress_bar.update(
+                    progress.processed, progress.total, progress.branch or "-", progress.sha
+                )
+            )
+            if progress_bar is not None
+            else None
+        ),
+    )
+    try:
+        summary = scanner.scan(full=False)
+    finally:
+        if progress_bar is not None:
+            progress_bar.close()
+    _print_scan_summary(summary)
+
+    # 2) Analyze
+    print("\n=== ANALYZE ===")
+    analyze_bar = None if args.no_progress or not sys.stderr.isatty() else ProgressBar()
+    analyzer = AnalyzerService(
+        repository,
+        store,
+        max_file_bytes=config.analysis.max_file_bytes,
+        max_patch_bytes=config.analysis.max_patch_bytes,
+        progress=(
+            (
+                lambda progress: analyze_bar.update(
+                    progress.processed,
+                    progress.total,
+                    progress.classification.value,
+                    progress.sha,
+                )
+            )
+            if analyze_bar is not None
+            else None
+        ),
+    )
+    try:
+        analysis_summary = analyzer.analyze()
+    finally:
+        if analyze_bar is not None:
+            analyze_bar.close()
+    _print_analysis_summary(analysis_summary)
+
+    # 3) Review
+    print("\n=== REVIEW (todos los cambios) ===")
+    _print_review(
+        store, repository, main_branch=repository.main_branch, show_all=True, show_files=False
+    )
+
+    # 4) Propose
+    print("\n=== PROPOSE ===")
+    proposal = versioning.create_release_proposal()
+    _print_proposal(proposal)
+
+    # 5) Approve + apply (automatizado, con confirmación)
+    auto_confirm = bool(getattr(args, "yes", False)) or bool(
+        getattr(config.release, "auto_approve", False)
+        and getattr(config.release, "auto_apply", False)
+    )
+    if not auto_confirm:
+        ok = _confirm(
+            "\n?Autorizar y aplicar la propuesta "
+            f"#{proposal.id} ({proposal.previous_version} -> {proposal.proposed_version})?",
+            default_no=True,
+        )
+        if not ok:
+            print("Operación cancelada. La propuesta queda pendiente.")
+            return 0
+
+    proposal = versioning.decide(proposal.id, "approve")
+    print(f"\nPropuesta #{proposal.id} autorizada.")
+
+    applier = VersionApplier(repository, store, versioning)
+    result = applier.apply(proposal.id)
+    print(f"Propuesta #{result.proposal_id} aplicada.")
+    print(f"Versión: {result.version}")
+    print(f"Etiqueta: {result.tag}")
+    print(f"Commit: {result.commit_sha}")
+
+    # 6) Push confirmation
+    push_mode = getattr(args, "push", "ask")
+    remote = getattr(args, "remote", None) or getattr(config.release, "remote", "origin")
+    push_branch = not bool(getattr(args, "no_push_branch", False)) and bool(
+        config.release.push_branch
+    )
+    push_tag = not bool(getattr(args, "no_push_tag", False)) and bool(config.release.push_tag)
+
+    should_push = False
+    if push_mode == "yes":
+        should_push = True
+    elif push_mode == "no":
+        should_push = False
+    elif config.release.auto_push:
+        should_push = True
+    else:
+        should_push = _confirm(
+            f"¿Hacer git push de la nueva versión ({result.tag}) al remoto '{remote}'?",
+            default_no=True,
+        )
+
+    if should_push:
+        print("\n=== PUSH ===")
+        push_result = applier.push_release(
+            remote=remote,
+            branch=repository.main_branch,
+            tag=result.tag,
+            push_branch=push_branch,
+            push_tag=push_tag,
+        )
+        if push_result.pushed_branch:
+            print(f"Rama publicada: {push_result.branch} -> {push_result.remote}")
+        if push_result.pushed_tag:
+            print(f"Etiqueta publicada: {push_result.tag} -> {push_result.remote}")
+    else:
+        print("Push omitido. La versión quedó local.")
+
+    return 0
 
 
 def _print_scan_summary(summary: ScanSummary) -> None:
