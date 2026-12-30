@@ -84,6 +84,15 @@ _CATEGORY_LABELS = {
 
 def classify_path(path: str) -> str:
     """Categoría de un archivo según su ruta."""
+
+    try:
+        from agente_versionado._core import rust_categorize_path
+
+        result = rust_categorize_path(path)
+    except Exception:
+        result = None
+    if result is not None:
+        return result
     posix = PurePosixPath(path)
     name = posix.name
     suffix = posix.suffix.lower()

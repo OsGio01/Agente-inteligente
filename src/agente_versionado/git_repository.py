@@ -247,14 +247,50 @@ class GitRepository:
         return _parse_show(result.stdout)
 
 
+def _commit_detail_from_dict(data: dict) -> CommitDetail:
+    commit = CommitInfo(
+        sha=str(data["sha"]),
+        parents=tuple(str(data.get("parents_raw", "")).split()),
+        author=str(data.get("author", "")),
+        email=str(data.get("email", "")),
+        committed_at=str(data.get("committed_at", "")),
+        message=str(data.get("message", "")).strip(),
+    )
+    files = []
+    for item in data.get("files", []):
+        files.append(
+            FileChange(
+                path=str(item["path"]),
+                status=str(item.get("status", "M"))[:1],
+                old_path=item.get("old_path"),
+                additions=int(item.get("additions", 0)),
+                deletions=int(item.get("deletions", 0)),
+                is_binary=bool(item.get("is_binary", False)),
+            )
+        )
+    return CommitDetail(commit=commit, files=tuple(files))
+
+
 def _parse_show(output: str) -> CommitDetail:
+    try:
+        from agente_versionado._core import rust_parse_show
+
+        rust_result = rust_parse_show(output)
+    except ValueError as exc:
+        raise GitParseError(str(exc)) from exc
+    except Exception:
+        rust_result = None
+    else:
+        if rust_result is not None:
+            return _commit_detail_from_dict(rust_result)
+
     metadata, separator, rest = output.partition("\x1e")
     if not separator:
         raise GitParseError("La salida de 'git show' no contiene metadatos del commit")
 
     fields = metadata.split("\x00")
     if len(fields) < 6:
-        raise GitParseError("La salida de 'git show' está incompleta")
+        raise GitParseError("La salida de 'git show' est? incompleta")
 
     sha, parents_raw, author, email, committed_at, message = fields[:6]
     commit = CommitInfo(
