@@ -202,3 +202,118 @@ def test_cli_review_shows_pending_and_all(
     output = capsys.readouterr().out
     assert "Alcance: todos los commits registrados" in output
     assert "a.py" in output
+
+
+def test_cli_release_yes_push_yes(
+    repo: Path,
+    commit_file: Callable[..., str],
+    tmp_path: Path,
+    capsys,
+) -> None:
+    import subprocess
+
+    commit_file(repo, "pyproject.toml", '[project]\nversion = "0.1.0"\n', "chore: version inicial")
+    remote = tmp_path / "remote.git"
+    subprocess.check_call(["git", "init", "--bare", str(remote)], stdout=subprocess.DEVNULL)
+    subprocess.check_call(
+        ["git", "-C", str(repo), "remote", "add", "origin", str(remote)], stdout=subprocess.DEVNULL
+    )
+    subprocess.check_call(
+        ["git", "-C", str(repo), "push", "-u", "origin", "main"], stdout=subprocess.DEVNULL
+    )
+
+    commit_file(repo, "app.py", "def hola():\n    return 'hola'\n", "feat: agrega hola")
+    db_path = tmp_path / "state.db"
+    config = _write_config(tmp_path, db_path)
+    # add versioning config
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + '\n[versioning]\ntag_prefix = "v"\n'
+        + 'version_file = "pyproject.toml"\n'
+        + 'initial_version = "0.0.0"\n',
+        encoding="utf-8",
+    )
+
+    assert (
+        cli.main(
+            [
+                "--config",
+                str(config),
+                "release",
+                "--repo",
+                str(repo),
+                "--branch",
+                "main",
+                "--yes",
+                "--push",
+                "yes",
+                "--no-progress",
+            ]
+        )
+        == 0
+    )
+    out = capsys.readouterr().out
+    assert "Propuesta #" in out
+    assert "aplicada" in out.lower()
+    assert "Etiqueta publicada: v0.2.0" in out
+
+    tags = subprocess.check_output(
+        ["git", "--git-dir", str(remote), "tag", "--list"], text=True
+    ).strip()
+    assert "v0.2.0" in tags
+
+
+def test_cli_release_yes_push_no(
+    repo: Path,
+    commit_file: Callable[..., str],
+    tmp_path: Path,
+    capsys,
+) -> None:
+    import subprocess
+
+    commit_file(repo, "pyproject.toml", '[project]\nversion = "0.1.0"\n', "chore: version inicial")
+    remote = tmp_path / "remote.git"
+    subprocess.check_call(["git", "init", "--bare", str(remote)], stdout=subprocess.DEVNULL)
+    subprocess.check_call(
+        ["git", "-C", str(repo), "remote", "add", "origin", str(remote)], stdout=subprocess.DEVNULL
+    )
+    subprocess.check_call(
+        ["git", "-C", str(repo), "push", "-u", "origin", "main"], stdout=subprocess.DEVNULL
+    )
+
+    commit_file(repo, "app.py", "def hola():\n    return 1\n", "feat: hola")
+    db_path = tmp_path / "state.db"
+    config = _write_config(tmp_path, db_path)
+    config.write_text(
+        config.read_text(encoding="utf-8")
+        + '\n[versioning]\ntag_prefix = "v"\n'
+        + 'version_file = "pyproject.toml"\n'
+        + 'initial_version = "0.0.0"\n',
+        encoding="utf-8",
+    )
+
+    assert (
+        cli.main(
+            [
+                "--config",
+                str(config),
+                "release",
+                "--repo",
+                str(repo),
+                "--branch",
+                "main",
+                "--yes",
+                "--push",
+                "no",
+                "--no-progress",
+            ]
+        )
+        == 0
+    )
+    out = capsys.readouterr().out
+    assert "Push omitido" in out
+
+    tags = subprocess.check_output(
+        ["git", "--git-dir", str(remote), "tag", "--list"], text=True
+    ).strip()
+    assert tags == ""

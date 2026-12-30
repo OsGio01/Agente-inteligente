@@ -596,7 +596,11 @@ def _print_review(
     show_all: bool,
     show_files: bool,
 ) -> None:
-    summary = store.review_summary(main_branch)
+    latest_tag = repository.latest_tag()
+    published_after_shas = (
+        set(repository.commit_shas([latest_tag])) if latest_tag is not None else None
+    )
+    summary = store.review_summary(main_branch, published_after_shas=published_after_shas)
     scope = "todos los commits registrados" if show_all else "commits pendientes/no publicados"
     print(f"Resumen del repositorio: {repository.path}")
     print(f"Rama principal: {main_branch}")

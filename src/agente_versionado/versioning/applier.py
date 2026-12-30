@@ -371,8 +371,18 @@ class VersionApplier:
         pushed_tag = False
 
         if push_branch:
+            push_ref = target_branch
+            upstream = self.repository._git(
+                ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], check=False
+            )
+            if upstream.ok and upstream.stdout.strip():
+                ref = upstream.stdout.strip()  # e.g. origin/master
+                if "/" in ref:
+                    rem, remote_branch = ref.split("/", 1)
+                    if rem == remote:
+                        push_ref = f"{target_branch}:{remote_branch}"
             result = run_git_mutation(
-                ["push", remote, target_branch], cwd=self.repository.path, check=False
+                ["push", remote, push_ref], cwd=self.repository.path, check=False
             )
             if not result.ok:
                 raise VersioningError(

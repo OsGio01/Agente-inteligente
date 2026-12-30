@@ -13,5 +13,8 @@ if errorlevel 1 (
 
 echo.
 echo Listo.
+echo.
+echo Presiona Enter o Esc para cerrar...
+powershell -NoProfile -Command "try { $k=$Host.UI.RawUI.ReadKey('NoEcho,IncludeKeyDown') } catch { }" >nul 2>nul
 endlocal
 exit /b 0

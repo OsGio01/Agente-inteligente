@@ -157,11 +157,13 @@ class AgentStore:
             result.append(item)
         return result
 
-    def review_summary(self, main_branch: str) -> dict[str, int]:
+    def review_summary(
+        self, main_branch: str, *, published_after_shas: set[str] | None = None
+    ) -> dict[str, int]:
         """Resumen de estado para revisión."""
         total = self.count_commits()
         analyzed = self.analysis_count()
-        pending = len(self.pending_version_commits(main_branch))
+        pending = len(self.pending_version_commits(main_branch, published_after_shas))
         published = int(
             self.connection.execute(
                 "SELECT COUNT(*) FROM commits WHERE state = 'publicado'"

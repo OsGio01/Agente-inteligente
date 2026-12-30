@@ -299,7 +299,11 @@ class MainWindow(QMainWindow):
                 from agente_versionado.git_repository import GitRepository
 
                 repo = GitRepository(self._repo_path(), main_branch=self._config.app.main_branch)
-                summary = store.review_summary(repo.main_branch)
+                latest_tag = repo.latest_tag(self._config.versioning.tag_prefix)
+                published_after_shas = set(repo.commit_shas([latest_tag])) if latest_tag else None
+                summary = store.review_summary(
+                    repo.main_branch, published_after_shas=published_after_shas
+                )
                 commits = store.review_commits(pending_only=False)
             lines = [
                 f"Repositorio: {self._repo_path()}",

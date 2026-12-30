@@ -153,5 +153,8 @@ echo [ERROR] El proceso fallo. Revisa el mensaje anterior.
 exit /b 1
 
 :end
+echo.
+echo Presiona Enter o Esc para cerrar...
+powershell -NoProfile -Command "try { $k=$Host.UI.RawUI.ReadKey('NoEcho,IncludeKeyDown'); if($k.VirtualKeyCode -eq 13 -or $k.VirtualKeyCode -eq 27){ exit 0 } else { exit 0 } } catch { exit 0 }" >nul 2>nul
 endlocal
 exit /b 0
