@@ -19,6 +19,7 @@ Proyecto del Taller de Sistemas Inteligentes (UCMA).
 ## Tecnologías
 
 Python 3.11+ · SQLite · TOML · PySide6 · Rust (opcional, PyO3/maturin)
+
 Se agrego una seccion en Rust opcional para la optimisacion pero se dejo el fallback a Python por si falla
 ## Estructura
 
