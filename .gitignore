@@ -33,3 +33,7 @@ Thumbs.db
 
 # Documento local
 "Agente inteligente.docx"
+
+# Rust
+rust/*/target/
+

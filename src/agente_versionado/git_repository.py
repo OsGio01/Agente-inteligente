@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from agente_versionado._core import parse_numstat
 from agente_versionado.git_client import (
     DEFAULT_TIMEOUT,
     GitParseError,
@@ -317,12 +318,4 @@ def _parse_show(output: str) -> CommitDetail:
 
 
 def _parse_numstat(token: str) -> tuple[int, int, bool]:
-    parts = token.split("\t", 2)
-    if len(parts) < 2:
-        return 0, 0, False
-    if parts[0] == "-" or parts[1] == "-":
-        return 0, 0, True
-    try:
-        return int(parts[0]), int(parts[1]), False
-    except ValueError:
-        return 0, 0, False
+    return parse_numstat(token)
