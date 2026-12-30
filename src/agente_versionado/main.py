@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -31,7 +32,12 @@ def main(argv: list[str] | None = None) -> int:
         except GitError:
             git_dir = None
         db_path = resolve_database_path(config.database.path, git_dir=git_dir)
-        if git_dir is not None and db_path == git_dir / "agente" / "agente.db":
+        cwd_repo = Path.cwd().resolve()
+        if (
+            git_dir is not None
+            and db_path == git_dir / "agente" / "agente.db"
+            and config.app.repo_path.resolve() == cwd_repo
+        ):
             migrate_legacy_database(db_path)
         database = Database(db_path)
         database.initialize()

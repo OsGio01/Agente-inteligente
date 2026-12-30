@@ -240,7 +240,11 @@ def main(argv: list[str] | None = None) -> int:
 
         database_path = resolve_database_path(config.database.path, git_dir=repository.git_dir)
         migrated_from = None
-        if database_path == repository.git_dir / "agente" / "agente.db":
+        cwd_repo = Path.cwd().resolve()
+        if (
+            database_path == repository.git_dir / "agente" / "agente.db"
+            and repository.path.resolve() == cwd_repo
+        ):
             migrated_from = migrate_legacy_database(database_path)
         if migrated_from is not None:
             print(f"Base de datos migrada desde {migrated_from} a {database_path}")

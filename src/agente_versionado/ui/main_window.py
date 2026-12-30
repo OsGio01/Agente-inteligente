@@ -7,6 +7,7 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QApplication,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -124,13 +125,19 @@ class MainWindow(QMainWindow):
 
     def _resolve_database_path(self, config: AppConfig) -> Path:
         git_dir = None
+        repo_path = None
         try:
             repo_path = discover_repository(config.app.repo_path)
             git_dir = resolve_git_dir(repo_path)
         except GitError:
             git_dir = None
         db_path = resolve_database_path(config.database.path, git_dir=git_dir)
-        if git_dir is not None and db_path == git_dir / "agente" / "agente.db":
+        if (
+            git_dir is not None
+            and repo_path is not None
+            and db_path == git_dir / "agente" / "agente.db"
+            and repo_path.resolve() == Path.cwd().resolve()
+        ):
             migrate_legacy_database(db_path)
         return db_path
 
@@ -321,17 +328,23 @@ class MainWindow(QMainWindow):
             from agente_versionado.git_repository import GitRepository
             from agente_versionado.scanner import Scanner
 
+            self.statusBar().showMessage("Publicando: escaneando cambios...")
+            QApplication.processEvents()
             repo = GitRepository(self._repo_path(), main_branch=self._config.app.main_branch)
             database = Database(self._database_path)
             database.initialize()
             with AgentStore(database) as store:
                 Scanner(repo, store, EventSpool(repo.git_dir)).scan(full=False)
+                self.statusBar().showMessage("Publicando: analizando cambios...")
+                QApplication.processEvents()
                 AnalyzerService(
                     repo,
                     store,
                     max_file_bytes=self._config.analysis.max_file_bytes,
                     max_patch_bytes=self._config.analysis.max_patch_bytes,
                 ).analyze()
+                self.statusBar().showMessage("Publicando: generando propuesta...")
+                QApplication.processEvents()
                 service = VersioningService(repo, store, self._config.versioning)
                 proposal = service.create_release_proposal()
 
@@ -353,6 +366,8 @@ class MainWindow(QMainWindow):
                     return
 
                 service.decide(proposal.id, "approve")
+                self.statusBar().showMessage("Publicando: aplicando versi?n...")
+                QApplication.processEvents()
                 applier = VersionApplier(repo, store, service)
                 result = applier.apply(proposal.id)
 
@@ -364,6 +379,8 @@ class MainWindow(QMainWindow):
                 )
                 push_msg = "Push omitido (versi?n local)."
                 if push_answer == QMessageBox.StandardButton.Yes:
+                    self.statusBar().showMessage("Publicando: haciendo git push...")
+                    QApplication.processEvents()
                     push_result = applier.push_release(
                         remote=self._config.release.remote,
                         branch=repo.main_branch,

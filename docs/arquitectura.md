@@ -40,13 +40,13 @@ se comunica con los demás mediante datos almacenados en SQLite.
 |---|---|
 | `config.py` | Lee y valida `config/config.toml` con `tomllib`; devuelve dataclasses inmutables. |
 | `db.py` | Conexión SQLite, esquema y migraciones incrementales (versión 3). |
-| `git_client.py` | Ejecutor seguro de comandos Git de solo lectura: lista blanca, timeout y errores tipados. |
+| `git_client.py` | Ejecutor seguro de comandos Git: consultas de solo lectura y mutaciones controladas (`add/commit/tag/push` con confirmaci?n). |
 | `git_repository.py` | Lectura estructurada del repositorio: ramas, commits, archivos afectados, integración en la rama principal, archivos en una revisión, `patch-id` y última etiqueta. |
 | `events.py` | Spool de eventos del hook `post-commit` y su ingesta en SQLite. |
 | `storage.py` | Consultas y transacciones sobre la base de datos (commits, eventos, marcadores, integraciones, análisis, duplicados y grupos). |
 | `scanner.py` | Orquesta ingesta, reconciliación, procesamiento con progreso y actualización de marcadores. |
 | `hooks.py` | Plantilla e instalación del hook `post-commit` (con respaldo del hook anterior). |
-| `cli.py` | Comandos `scan`, `analyze`, `propose`, `decide`, `apply`, `baseline` e `install-hook`. |
+| `cli.py` | Comandos `scan`, `analyze`, `review`, `propose`, `decide`, `apply`, `release`, `baseline`, `install-hook` y `comandos`. |
 | `analyzer/models.py` | Modelos inmutables del análisis: niveles SemVer, confianza, evidencias, señales y resultado. |
 | `analyzer/diff_analysis.py` | Categorización de archivos afectados y cálculo del impacto a nivel de archivo. |
 | `analyzer/python_api.py` | Extracción y comparación de la API pública Python mediante `ast`. |
@@ -93,7 +93,7 @@ ignorarse silenciosamente.
 - Las operaciones que modifican archivos de versión, crean commits o etiquetas
   se ejecutarán únicamente tras una autorización explícita, vigente y
   verificada (Sprint 4).
-- La aplicación no ejecuta `git push` ni publica en servicios remotos.
+- La aplicaci?n no ejecuta `git push` por defecto; solo lo hace si el usuario lo confirma expl?citamente (publica rama y/o tag).
 
 ### Recursos
 
@@ -293,8 +293,8 @@ invalida.
 `VersionApplier` aplica solo propuestas autorizadas y vigentes: valida estado,
 actualiza el archivo de versi?n (solo releases con incremento), prepara `git add`
 del archivo, crea commit dedicado `chore(release): vX.Y.Z`, crea la etiqueta,
-verifica y registra auditor?a. No ejecuta `git push`. Las mutaciones Git est?n
-limitadas a `add`, `commit` y `tag` por una ruta separada de solo lectura.
+verifica y registra auditor?a. El push remoto solo se ejecuta si el usuario lo confirma (S?/No) al publicar. Las mutaciones Git est?n
+limitadas a `add`, `commit`, `tag` y `push` por una ruta controlada separada de la lectura.
 
 ### L?nea base
 

@@ -1,8 +1,9 @@
 """Aplicación controlada de propuestas de versión.
 
 La aplicación solo ocurre tras una autorización explícita y una validación
-vigente. Los comandos Git mutantes se limitan a `add`, `commit` y `tag` sobre el
-archivo de versión; nunca se ejecuta `push`.
+vigente. Los comandos Git mutantes de release se limitan a `add`, `commit` y
+`tag` sobre el archivo de versión. El `push` remoto solo se ejecuta cuando el
+usuario lo confirma explícitamente.
 """
 
 from __future__ import annotations

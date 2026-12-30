@@ -27,6 +27,13 @@ config/config.toml           Configuración de ejemplo
 docs/arquitectura.md         Decisiones técnicas y diseño
 scripts/install.ps1          Instalador Windows (pipx)
 scripts/install.sh           Instalador Linux/macOS (pipx)
+scripts/install.cmd          Wrapper CMD para instalar en Windows
+scripts/publicar.cmd         Publicaci?n autom?tica (con confirmaci?n de push)
+scripts/versionar.cmd        Automatizaci?n de flujo (CMD)
+scripts/versionar.ps1        Automatizaci?n de flujo (PowerShell)
+scripts/versionar.sh         Automatizaci?n de flujo (Linux/macOS)
+scripts/ejecutar-agente.cmd  Abre la interfaz gr?fica
+docs/comandos_terminal.txt   Lista de comandos de terminal y su uso
 src/agente_versionado/       Código fuente
     config.py                Carga de configuración TOML
     db.py                    Persistencia SQLite y migraciones
@@ -36,7 +43,7 @@ src/agente_versionado/       Código fuente
     storage.py               Consultas y transacciones SQLite
     scanner.py               Escaneo completo, incremental y reanudable
     hooks.py                 Instalación del hook post-commit
-    cli.py                   Comandos scan, analyze, propose, decide, apply, baseline e install-hook
+    cli.py                   Comandos scan/analyze/review/propose/decide/apply/release/baseline/install-hook/comandos
     analyzer/                Análisis de diffs y API pública, clasificación, confianza,
                              duplicados y agrupación de cambios pendientes
     versioning/              Versionado SemVer, propuestas, autorización y aplicación controlada
@@ -125,7 +132,7 @@ agente-versionado-cli proposals --repo /ruta/proyecto --branch main
 agente-versionado-cli show-proposal 1 --repo /ruta/proyecto --branch main
 agente-versionado-cli decide 1 approve --repo /ruta/proyecto --branch main
 
-# Aplica una propuesta autorizada y vigente (sin push remoto)
+# Aplica una propuesta autorizada y vigente (sin push automático)
 agente-versionado-cli apply 1 --repo /ruta/proyecto --branch main
 
 # Crea una línea base para un proyecto existente
@@ -137,7 +144,7 @@ haber ejecutado `scan` antes. `propose` solo considera cambios analizados e
 integrados en `main` que no pertenecen a la versión oficial. `apply` exige una
 autorización explícita previa, revalida el snapshot de la propuesta y ejecuta la
 secuencia controlada: actualización del archivo de versión, commit dedicado,
-etiqueta Git, verificación y auditoría. No ejecuta `git push`.
+etiqueta Git, verificaci?n y auditor?a. `release` automatiza approve+apply y pregunta si hacer `git push` de la nueva versi?n (rama y tag). El push solo se ejecuta si el usuario confirma `S?`.
 
 Por defecto la base de datos se guarda **por repositorio** en
 `<repo>/.git/agente/agente.db` (`database.path = ":repo:"`), para que el estado
@@ -168,6 +175,10 @@ scripts\versionar.cmd release --repo "D:\Proyectos\Agente inteligente"
 ```bash
 ./scripts/versionar.sh auto
 REPO=/ruta/proyecto ./scripts/versionar.sh review-all
+```
+
+```bat
+scripts\publicar.cmd --repo "D:\Proyectos\Agente inteligente"
 ```
 
 ## Pruebas
