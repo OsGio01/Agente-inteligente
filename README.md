@@ -46,7 +46,7 @@ src/agente_versionado/       Código fuente
     hooks.py                 Instalación del hook post-commit
     cli.py                   Comandos scan/analyze/review/propose/decide/apply/release/baseline/install-hook/comandos
     _core.py                 Acelerador opcional (Rust/Python fallback)
-rust/agente_core/            Extensi?n Rust opcional (PyO3) para parseo numstat
+rust/agente_core/            Extensi?n Rust opcional (PyO3) para numstat/show/categor?as
     analyzer/                Análisis de diffs y API pública, clasificación, confianza,
                              duplicados y agrupación de cambios pendientes
     versioning/              Versionado SemVer, propuestas, autorización y aplicación controlada
