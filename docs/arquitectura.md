@@ -57,6 +57,8 @@ se comunica con los demás mediante datos almacenados en SQLite.
 | `analyzer/service.py` | Orquesta el análisis incremental, la persistencia y el recálculo de duplicados y grupos. |
 | `versioning/` | Acumulación de cambios, propuestas, autorización y aplicación (Sprint 4). |
 | `ui/main_window.py` | Ventana principal con las secciones Cambios, Propuestas y Registro. |
+| `_core.py` | Wrapper de aceleraci?n opcional: usa extensi?n Rust (`_agente_core`) o fallback Python. |
+| `rust/agente_core/` | Extensi?n Rust (PyO3) para parseo de `numstat` (opcional). |
 | `main.py` | Punto de entrada: carga configuración, inicializa la base de datos y abre la ventana. |
 
 ## Decisiones técnicas
@@ -350,3 +352,13 @@ La interfaz se prueba con `pytest-qt` y el backend `offscreen` de Qt, definido e
 - Python 3.11 o superior (se usa `tomllib` de la biblioteca estándar).
 - Git disponible en el `PATH` (a partir del Sprint 2).
 - Dependencias: `PySide6`; para desarrollo `pytest`, `pytest-qt` y `ruff`.
+
+
+## Sprint 5: integraci?n, automatizaci?n y validaci?n
+
+- Comando `release` automatiza `scan ? analyze ? review ? propose ? approve/apply` y pregunta si hacer `git push` (S?/No).
+- Comando `review` (`--all --files`) para revisar cambios registrados.
+- Scripts de automatizaci?n: `versionar.cmd/ps1/sh`, `publicar.cmd`, `install.cmd`, `ejecutar-agente.cmd`.
+- Lista de comandos instalada con el paquete (`agente-versionado-cli comandos`, `data/comandos_terminal.txt`).
+- Opci?n en UI: revisar cambios, ver comandos, instalar hook, publicar versi?n.
+- Aceleraci?n opcional: `parse_numstat` disponible en Rust (`rust/agente_core`, PyO3) con fallback Python (`_core.py`).
