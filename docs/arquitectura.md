@@ -362,3 +362,4 @@ La interfaz se prueba con `pytest-qt` y el backend `offscreen` de Qt, definido e
 - Lista de comandos instalada con el paquete (`agente-versionado-cli comandos`, `data/comandos_terminal.txt`).
 - Opci?n en UI: revisar cambios, ver comandos, instalar hook, publicar versi?n.
 - Aceleraci?n opcional: `parse_numstat` disponible en Rust (`rust/agente_core`, PyO3) con fallback Python (`_core.py`).
+- Uso tipo Git: instalaci?n global, ejecuci?n desde cualquier repo (repo actual por defecto); scripts `versionar/publicar` usan `%CD%`/`$PWD`.

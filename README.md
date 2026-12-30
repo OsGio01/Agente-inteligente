@@ -102,7 +102,18 @@ source .venv/bin/activate
 python -m pip install -e ".[dev]"
 ```
 
-## Uso
+## Uso (estilo Git)
+
+Instala una vez y ejecútalo desde cualquier repositorio:
+
+```powershell
+cd C:\ruta\mi-proyecto
+agente-versionado-cli scan
+agente-versionado-cli review --all
+agente-versionado-cli release --push ask
+```
+
+Los scripts (`versionar.cmd` / `publicar.cmd`) también usan por defecto el directorio actual como repo (`--repo %CD%`) y detectan el CLI en este orden: global (`agente-versionado-cli`), `.venv` del repo actual, o `.venv` del script.
 
 Interfaz gráfica:
 
