@@ -120,3 +120,85 @@ def test_cli_invalid_config(tmp_path: Path, capsys) -> None:
 
     assert exit_code == 2
     assert "Error de configuración" in capsys.readouterr().err
+
+
+def test_cli_review_shows_pending_and_all(
+    repo: Path,
+    commit_file: Callable[..., str],
+    tmp_path: Path,
+    capsys,
+) -> None:
+    commit_file(repo, "a.py", "def a():\n    return 1\n", "feat: a")
+    database_path = tmp_path / "data" / "agente.db"
+    config = _write_config(tmp_path, database_path)
+
+    assert (
+        cli.main(
+            [
+                "--config",
+                str(config),
+                "scan",
+                "--repo",
+                str(repo),
+                "--branch",
+                "main",
+                "--no-progress",
+            ]
+        )
+        == 0
+    )
+    assert (
+        cli.main(
+            [
+                "--config",
+                str(config),
+                "analyze",
+                "--repo",
+                str(repo),
+                "--branch",
+                "main",
+                "--no-progress",
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+
+    exit_code = cli.main(
+        [
+            "--config",
+            str(config),
+            "review",
+            "--repo",
+            str(repo),
+            "--branch",
+            "main",
+            "--no-progress",
+        ]
+    )
+
+    assert exit_code == 0
+    output = capsys.readouterr().out
+    assert "Resumen del repositorio:" in output
+    assert "Total de commits registrados: 1" in output
+    assert "Commits pendientes de versión: 1" in output
+    assert "MINOR/" in output
+
+    exit_code = cli.main(
+        [
+            "--config",
+            str(config),
+            "review",
+            "--all",
+            "--files",
+            "--repo",
+            str(repo),
+            "--branch",
+            "main",
+            "--no-progress",
+        ]
+    )
+    assert exit_code == 0
+    output = capsys.readouterr().out
+    assert "Alcance: todos los commits registrados" in output
+    assert "a.py" in output

@@ -132,6 +132,60 @@ class AgentStore:
             for row in rows
         ]
 
+    def review_commits(self, *, pending_only: bool = False) -> list[dict[str, object]]:
+        """Lista commits con su análisis para revisión."""
+        where = "WHERE c.state != 'publicado'" if pending_only else ""
+        rows = self.connection.execute(
+            f"""
+            SELECT c.id, c.sha, c.branch, c.committed_at, c.message, c.state,
+                   a.classification, a.confidence, a.justification, a.warnings,
+                   a.is_definitive,
+                   (SELECT COUNT(*) FROM commit_files cf WHERE cf.commit_id = c.id) AS files_count
+            FROM commits c
+            LEFT JOIN analyses a ON a.commit_id = c.id
+            {where}
+            ORDER BY c.id
+            """
+        ).fetchall()
+        result: list[dict[str, object]] = []
+        for row in rows:
+            item = dict(row)
+            item["warnings"] = json.loads(item["warnings"]) if item["warnings"] else []
+            item["is_definitive"] = (
+                bool(item["is_definitive"]) if item["is_definitive"] is not None else None
+            )
+            result.append(item)
+        return result
+
+    def review_summary(self, main_branch: str) -> dict[str, int]:
+        """Resumen de estado para revisión."""
+        total = self.count_commits()
+        analyzed = self.analysis_count()
+        pending = len(self.pending_version_commits(main_branch))
+        published = int(
+            self.connection.execute(
+                "SELECT COUNT(*) FROM commits WHERE state = 'publicado'"
+            ).fetchone()[0]
+        )
+        proposals_pending = int(
+            self.connection.execute(
+                "SELECT COUNT(*) FROM proposals WHERE status = 'pendiente'"
+            ).fetchone()[0]
+        )
+        proposals_authorized = int(
+            self.connection.execute(
+                "SELECT COUNT(*) FROM proposals WHERE status = 'autorizada'"
+            ).fetchone()[0]
+        )
+        return {
+            "total_commits": total,
+            "analyzed": analyzed,
+            "pending_version": pending,
+            "published": published,
+            "proposals_pending": proposals_pending,
+            "proposals_authorized": proposals_authorized,
+        }
+
     def commit_files(self, commit_id: int) -> list[FileChange]:
         rows = self.connection.execute(
             """

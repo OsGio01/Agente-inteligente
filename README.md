@@ -117,6 +117,10 @@ agente-versionado-cli analyze --repo /ruta/proyecto --branch main
 agente-versionado-cli propose --repo /ruta/proyecto --branch main
 
 # Revisa propuestas y registra una decisión explícita
+# Revisa todos los cambios detectados (usa --all para incluir publicados)
+agente-versionado-cli review --repo /ruta/proyecto --branch main
+agente-versionado-cli review --all --files --repo /ruta/proyecto --branch main
+
 agente-versionado-cli proposals --repo /ruta/proyecto --branch main
 agente-versionado-cli show-proposal 1 --repo /ruta/proyecto --branch main
 agente-versionado-cli decide 1 approve --repo /ruta/proyecto --branch main
@@ -139,6 +143,32 @@ Por defecto la base de datos se guarda **por repositorio** en
 `<repo>/.git/agente/agente.db` (`database.path = ":repo:"`), para que el estado
 de cada proyecto quede aislado. Si necesitas una ruta explícita, configúrala en
 `config/config.toml`.
+
+`review` muestra un resumen de los cambios registrados (pendientes por defecto; `--all` incluye publicados).
+
+### Automatización (scripts)
+
+```powershell
+# Flujo automático: scan + analyze + propose + proposals
+.\scripts\versionar.ps1 auto -Repo "D:\Proyectos\Agente inteligente"
+
+# Revisar todos los cambios del repositorio
+.\scripts\versionar.ps1 review-all -Repo "D:\Proyectos\Agente inteligente"
+
+# Flujo completo interactivo (incluye confirmación antes de apply)
+.\scripts\versionar.ps1 release -Repo "D:\Proyectos\Agente inteligente"
+```
+
+```bat
+scripts\versionar.cmd auto --repo "D:\Proyectos\Agente inteligente"
+scripts\versionar.cmd review-all --repo "D:\Proyectos\Agente inteligente"
+scripts\versionar.cmd release --repo "D:\Proyectos\Agente inteligente"
+```
+
+```bash
+./scripts/versionar.sh auto
+REPO=/ruta/proyecto ./scripts/versionar.sh review-all
+```
 
 ## Pruebas
 

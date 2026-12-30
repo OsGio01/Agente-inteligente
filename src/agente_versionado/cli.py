@@ -83,6 +83,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_repository_arguments(analyze)
 
+    review = subparsers.add_parser(
+        "review", help="Muestra un resumen de los cambios detectados en el repositorio"
+    )
+    _add_repository_arguments(review)
+    review.add_argument(
+        "--all",
+        action="store_true",
+        help="Incluye también commits ya publicados/versionados",
+    )
+    review.add_argument(
+        "--files",
+        action="store_true",
+        help="Muestra los archivos afectados por cada commit",
+    )
+
     propose = subparsers.add_parser(
         "propose", help="Genera una propuesta de versión para los cambios pendientes"
     )
@@ -231,6 +246,16 @@ def main(argv: list[str] | None = None) -> int:
                 _print_scan_summary(summary)
                 return 0
 
+            if args.command == "review":
+                _print_review(
+                    store,
+                    repository,
+                    main_branch=repository.main_branch,
+                    show_all=args.all,
+                    show_files=args.files,
+                )
+                return 0
+
             if args.command == "propose":
                 proposal = versioning.create_release_proposal()
                 _print_proposal(proposal)
@@ -335,6 +360,70 @@ def _print_proposal(proposal, verbose: bool = False) -> None:
     if verbose:
         print("Snapshot:")
         print(json.dumps(proposal.snapshot, ensure_ascii=False, indent=2))
+
+
+def _print_review(
+    store: AgentStore,
+    repository: GitRepository,
+    *,
+    main_branch: str,
+    show_all: bool,
+    show_files: bool,
+) -> None:
+    summary = store.review_summary(main_branch)
+    scope = "todos los commits registrados" if show_all else "commits pendientes/no publicados"
+    print(f"Resumen del repositorio: {repository.path}")
+    print(f"Rama principal: {main_branch}")
+    print(f"Alcance: {scope}")
+    print(f"Total de commits registrados: {summary['total_commits']}")
+    print(f"Commits analizados: {summary['analyzed']}")
+    print(f"Commits pendientes de versión: {summary['pending_version']}")
+    print(f"Commits publicados: {summary['published']}")
+    print(f"Propuestas pendientes: {summary['proposals_pending']}")
+    print(f"Propuestas autorizadas: {summary['proposals_authorized']}")
+
+    commits = store.review_commits(pending_only=not show_all)
+    if not commits:
+        print("\nNo hay cambios para mostrar en este alcance.")
+    else:
+        print(f"\nCambios ({len(commits)}):")
+        for item in commits:
+            sha = str(item["sha"])[:12]
+            classification = item.get("classification") or "SIN_ANALISIS"
+            confidence = item.get("confidence") or "-"
+            state = item.get("state") or "-"
+            files_count = item.get("files_count") or 0
+            message = str(item.get("message") or "").splitlines()[0]
+            print(
+                f"- {sha} [{state}] {classification}/{confidence} "
+                f"({files_count} archivo(s)) {message}"
+            )
+            if show_files:
+                files = store.commit_files(int(item["id"]))
+                for change in files:
+                    label = change.path
+                    if change.old_path:
+                        label = f"{change.old_path} -> {change.path}"
+                    print(f"    * {change.status}: {label}")
+
+    latest = store.latest_applied_version()
+    if latest:
+        print(
+            "\nÚltima versión aplicada: "
+            f"{latest['version']} (tag {latest['tag']}, commit {str(latest['commit_sha'])[:12]})"
+        )
+    else:
+        print("\nÚltima versión aplicada: (ninguna)")
+
+    proposals = store.list_proposals()
+    if proposals:
+        latest_proposal = proposals[0]
+        print(
+            "Última propuesta: "
+            f"#{latest_proposal.id} [{latest_proposal.status}] "
+            f"{latest_proposal.previous_version} -> {latest_proposal.proposed_version} "
+            f"({latest_proposal.bump}, {latest_proposal.confidence})"
+        )
 
 
 if __name__ == "__main__":
